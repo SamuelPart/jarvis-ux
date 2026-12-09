@@ -29,8 +29,8 @@ class SupabaseRealtimeRepository(private val vault: SecureKeyVault) {
 
     companion object {
         /**
-         * Process-wide dedupe of incoming cloud commands so the app (ViewModel) and the 24/7
-         * wake-word sentinel never execute the same `device_commands` row twice.
+         * Process-wide dedupe of incoming cloud commands so duplicate Realtime deliveries never execute
+         * the same `device_commands` row twice.
          * Returns true exactly once per command id.
          */
         private val claimedIncomingIds = LinkedHashSet<String>()
@@ -53,8 +53,8 @@ class SupabaseRealtimeRepository(private val vault: SecureKeyVault) {
         private val claimedConfirmationIds = LinkedHashSet<String>()
 
         /**
-         * Dedupe of PC completion confirmations so only the app OR the 24/7 sentinel speaks the
-         * confirmation aloud, never both.
+         * Dedupe of PC completion confirmations so only one Realtime handler announces the
+         * confirmation aloud, never several at once.
          */
         @JvmStatic
         fun tryClaimConfirmation(commandId: String?): Boolean {

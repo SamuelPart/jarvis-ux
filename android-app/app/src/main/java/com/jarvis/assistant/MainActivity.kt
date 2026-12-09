@@ -1,13 +1,8 @@
 package com.jarvis.assistant
 
 import android.Manifest
-import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
-import android.os.Build
 import android.os.Bundle
-import android.os.PowerManager
-import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -38,12 +33,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.GraphicEq
-import androidx.compose.material.icons.outlined.Hearing
 import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -99,54 +92,7 @@ private fun JarvisRootApp(vm: JarvisViewModel = viewModel()) {
         }
     }
 
-    val sentinelPermissionsLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestMultiplePermissions()
-    ) { results ->
-        val micOk = results[Manifest.permission.RECORD_AUDIO] == true ||
-            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        if (micOk) {
-            vm.toggleAlwaysWakeWord()
-            // Ask once to exempt from aggressive battery sleep so "Jarvis" works with screen off
-            runCatching {
-                val pm = context.getSystemService(PowerManager::class.java)
-                if (pm != null && !pm.isIgnoringBatteryOptimizations(context.packageName)) {
-                    val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                        data = Uri.parse("package:${context.packageName}")
-                    }
-                    context.startActivity(intent)
-                }
-            }
-        }
-    }
-
-    val toggleWakeSentinelWithPermissions = {
-        val hasMic = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.RECORD_AUDIO
-        ) == PackageManager.PERMISSION_GRANTED
-        if (hasMic) {
-            vm.toggleAlwaysWakeWord()
-        } else {
-            val perms = buildList {
-                add(Manifest.permission.RECORD_AUDIO)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    add(Manifest.permission.POST_NOTIFICATIONS)
-                }
-            }.toTypedArray()
-            sentinelPermissionsLauncher.launch(perms)
-        }
-    }
-
-    // Resume Sentinel automatically on app launch if previously enabled by the user
-    LaunchedEffect(Unit) {
-        val hasMic = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.RECORD_AUDIO
-        ) == PackageManager.PERMISSION_GRANTED
-        if (hasMic && state.isAlwaysWakeEnabled) {
-            com.jarvis.assistant.platform.JarvisWakeWordService.start(context)
-        }
-    }
+    // Micrófono bajo demanda: el LaunchedEffect ni el botón de escucha continua existen.
 
     val triggerVoiceWithPermission = {
         val hasMic = ContextCompat.checkSelfPermission(
@@ -270,52 +216,12 @@ private fun JarvisRootApp(vm: JarvisViewModel = viewModel()) {
                             onTapSphere = triggerVoiceWithPermission
                         )
 
-                        // Hands-Free & 24/7 Wake-Word Control Pills
+                        // Control táctil y micrófono bajo demanda
                         Column(
                             modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            // 1. Always-On "Jarvis" Wake-Word Sentinel Pill (Other Apps & Screen Off)
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(JarvisPalette.FrostedGlass)
-                                    .border(1.dp, JarvisPalette.TitaniumHairline, RoundedCornerShape(14.dp))
-                                    .clickable { toggleWakeSentinelWithPermissions() }
-                                    .padding(horizontal = 14.dp, vertical = 9.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Hearing,
-                                        contentDescription = null,
-                                        tint = if (state.isAlwaysWakeEnabled) JarvisPalette.PolestarAmber else JarvisPalette.TitaniumSecondary,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = if (state.isAlwaysWakeEnabled) {
-                                            "Escucha “Jarvis” 24/7 ACTIVA (otras apps y bloqueo)"
-                                        } else {
-                                            "Activar voz “Jarvis” siempre (en otras apps o apagado)"
-                                        },
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (state.isAlwaysWakeEnabled) JarvisPalette.AlabasterPrimary else JarvisPalette.TitaniumSecondary
-                                    )
-                                }
-                                Text(
-                                    text = if (state.isAlwaysWakeEnabled) "ON" else "ACTIVAR →",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = JarvisPalette.PolestarAmber
-                                )
-                            }
-
-                            // 2. Hands-Free Touch Control Status Pill
+                            // Hands-Free Touch Control Status Pill
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()

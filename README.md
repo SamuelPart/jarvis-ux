@@ -136,7 +136,7 @@ git push origin v1.0.0
 
 ---
 
-## 6. Control Autónomo 24/7 y Vinculación Wi-Fi (Paridad Total Android ↔ Windows)
+## 6. Control Autónomo y Vinculación Wi-Fi (Paridad Total Android ↔ Windows)
 
 Ambos dispositivos ofrecen **exactamente las mismas capacidades**, ejecutables **en el propio dispositivo o remotamente** ("Jarvis, haz clic en Suscribirme en mi PC" / "Jarvis, abre TikTok en mi celular"):
 
@@ -147,14 +147,14 @@ Ambos dispositivos ofrecen **exactamente las mismas capacidades**, ejecutables *
 | Escribir + Enviar | `TYPE_TEXT` + acción submit (Enter) | `TYPE_TEXT` Unicode Win32 + `VK_RETURN` |
 | Botones del sistema | `SYSTEM_NAV`: back / home / recents / notifications / quick_settings / screenshot / close / lock | `SYSTEM_NAV`: Alt+← / Win+D / Win+Tab / Win+N / Win+A / Win+PrtScr / Alt+F4 / LockWorkStation |
 | Leer pantalla | `READ_SCREEN` (textos visibles vía AccessibilityNodeInfo) | `READ_SCREEN` (ventana activa vía Win32) |
-| Voz 24/7 ("Jarvis") | Foreground Microphone Service + WakeLock parcial + `JarvisBootReceiver` (pantalla apagada, otras apps, reinicio del teléfono) | Bucle de reconocimiento continuo Edge Web Speech + auto-arranque en Inicio de sesión (acceso directo Startup) + `--use-fake-ui-for-media-stream` (mic siempre concedido) |
-| Control remoto PC→Android | LAN `poll-android` o Realtime, ejecutado por el propio servicio de voz 24/7 (pantalla apagada) | — |
+| Micrófono | **Bajo demanda**: solo se abre al tocar la esfera/botón de micrófono | **Bajo demanda**: solo se abre al tocar la esfera/botón de micrófono |
+| Control remoto PC→Android | LAN `poll-android` o Realtime mientras JARVIS está abierto/vinculado | — |
 | Control remoto Android→PC | Ejecutado por el sidecar Python sin necesidad de abrir la app | `/lan/command-to-pc` → `handle_execute` (Win32/UIA) |
 
 **Vinculación en 1 paso:** desde el panel **Ecosistema** de cualquiera de las dos apps, ingresa la IP Wi-Fi del PC + PIN de 6 dígitos (o escanea el QR). No requiere cuentas ni claves. Para uso fuera de casa, conecta ambos dispositivos a tu proyecto Supabase (misma cuenta + RLS) y el puente Realtime entrega las órdenes en segundos.
 
 **Notas operativas:**
-- En Windows, el instalador crea un acceso directo **JARVIS** en el Escritorio/Menú Inicio **y en la carpeta Startup (Inicio de sesión)**, de modo que la app abre al encender el PC, el sidecar queda activo en segundo plano y el centinela de voz retoma el escucha si el interruptor **VOZ "JARVIS"** estaba activado (persistido en `localStorage`).
-- En Android, tras activar **Accesibilidad → JARVIS Control en Pantalla** y otorgar el permiso de micrófono + optimización de batería, el servicio 24/7 sobrevive a la pantalla apagada y a reinicios.
-- Dentro de casa (Wi-Fi) el canal LAN directo funciona **sin abrir ninguna app** en el destino; fuera de casa se usa el canal Supabase Realtime (requiere sesión iniciada en ambos dispositivos).
+- En Windows, el instalador crea un acceso directo **JARVIS** en el Escritorio/Menú Inicio **y en la carpeta Startup (Inicio de sesión)**, de modo que la app abre al encender el PC y el sidecar queda activo en segundo plano. El micrófono permanece inactivo hasta que tú toques el botón de hablar.
+- En Android, tras activar **Accesibilidad → JARVIS Control en Pantalla** y otorgar el permiso de micrófono, el control autónomo de pantalla está disponible para órdenes ejecutadas desde JARVIS. El micrófono nunca escucha en segundo plano ni se enciende solo; se activa únicamente al tocar la esfera acústica.
+- Dentro de casa (Wi-Fi), el canal LAN permite a Android ordenar al PC aunque la ventana de JARVIS esté cerrada (mientras el sidecar siga activo). Para ordenar al Android desde la PC, JARVIS debe estar abierto/vinculado en el teléfono; fuera de casa se usa el canal Supabase Realtime con sesión iniciada en ambos dispositivos.
 

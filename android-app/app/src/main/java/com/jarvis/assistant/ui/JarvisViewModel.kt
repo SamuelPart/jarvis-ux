@@ -15,7 +15,6 @@ import com.jarvis.assistant.data.SupabaseRealtimeRepository
 import com.jarvis.assistant.platform.AndroidActionExecutor
 import com.jarvis.assistant.platform.AndroidVoiceEngine
 import com.jarvis.assistant.platform.JarvisHandsAccessibilityService
-import com.jarvis.assistant.platform.JarvisWakeWordService
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -43,7 +42,6 @@ data class JarvisUiState(
     val lanPcName: String = "",
     val isLanPaired: Boolean = false,
     val isHandsEnabled: Boolean = false,
-    val isAlwaysWakeEnabled: Boolean = false,
     val supabaseUrl: String = "",
     val supabaseAnonKey: String = "",
     val authenticatedEmail: String = "",
@@ -74,7 +72,6 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             lanPcName = vault.lanPcName,
             isLanPaired = lanBridge.isPaired(),
             isHandsEnabled = actionExecutor.isHandsControlEnabled(),
-            isAlwaysWakeEnabled = vault.alwaysListeningWakeWord,
             supabaseUrl = vault.supabaseUrl,
             supabaseAnonKey = vault.supabaseAnonKey,
             authenticatedEmail = vault.supabaseUserEmail,
@@ -92,7 +89,6 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             submitUtterance(text)
         },
         onListeningStateChanged = { listening ->
-            JarvisWakeWordService.isForegroundMicBusy = listening
             _uiState.update { state ->
                 if (listening) state.copy(coreState = JarvisCoreState.LISTENING)
                 else if (state.coreState == JarvisCoreState.LISTENING) state.copy(coreState = JarvisCoreState.IDLE)
@@ -108,6 +104,8 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     )
 
     init {
+        // Migración forzada al modo bajo demanda: borrar cualquier preferencia antigua de escucha continua.
+        vault.alwaysListeningWakeWord = false
         viewModelScope.launch {
             JarvisHandsAccessibilityService.isConnected.collect { connected ->
                 _uiState.update {
@@ -115,45 +113,12 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                 }
             }
         }
-        viewModelScope.launch {
-            JarvisWakeWordService.isRunning.collect { running ->
-                _uiState.update { it.copy(isAlwaysWakeEnabled = running) }
-            }
-        }
-        viewModelScope.launch {
-            JarvisWakeWordService.lastBackgroundReply.collect { bgReply ->
-                if (bgReply.isNotBlank()) {
-                    chatHistory = vault.loadConversationHistory(storageJson)
-                    userFacts = vault.loadUserFacts(storageJson)
-                    _uiState.update {
-                        it.copy(
-                            conversationTurns = chatHistory,
-                            factsCount = userFacts.size,
-                            assistantReply = bgReply
-                        )
-                    }
-                }
-            }
-        }
+        // Micrófono bajo demanda: la app nunca inicia escucha ambiental por sí sola.
         if (lanBridge.isPaired()) {
             startLanBackgroundPoller()
         }
         if (supabaseRepo.isAuthenticated()) {
             connectRealtimeEcosystem()
-        }
-    }
-
-    fun toggleAlwaysWakeWord() {
-        actionExecutor.performPrecisionHapticTick(strong = true)
-        val ctx = getApplication<Application>()
-        if (_uiState.value.isAlwaysWakeEnabled) {
-            vault.alwaysListeningWakeWord = false
-            JarvisWakeWordService.stop(ctx)
-            _uiState.update { it.copy(isAlwaysWakeEnabled = false) }
-        } else {
-            vault.alwaysListeningWakeWord = true
-            JarvisWakeWordService.start(ctx)
-            _uiState.update { it.copy(isAlwaysWakeEnabled = true) }
         }
     }
 
@@ -448,7 +413,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         supabaseRepo.connectRealtimeStream(
             onWindowsConfirmation = { confirmationText, commandId ->
                 if (!SupabaseRealtimeRepository.tryClaimConfirmation(commandId)) {
-                    return@connectRealtimeStream // Already announced by the 24/7 wake-word sentinel
+                    return@connectRealtimeStream // Ya fue anunciada por otra conexión
                 }
                 viewModelScope.launch {
                     _uiState.update {
@@ -462,7 +427,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             },
             onIncomingAndroidCommand = { cmd ->
                 if (!SupabaseRealtimeRepository.tryClaimIncomingCommand(cmd.id)) {
-                    return@connectRealtimeStream // Already executed by the 24/7 wake-word sentinel
+                    return@connectRealtimeStream // Ya fue ejecutada por otra conexión
                 }
                 viewModelScope.launch {
                     val outcome = actionExecutor.executeLocalAction(cmd.commandType, cmd.payloadJson)
