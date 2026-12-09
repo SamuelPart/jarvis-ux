@@ -18,9 +18,13 @@ import mimetypes
 import os
 from pathlib import Path
 import platform
+import ssl
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 import webbrowser
 from typing import Any, Dict
 
@@ -211,6 +215,90 @@ def _type_unicode_text_win32(text: str) -> None:
         ctypes.windll.user32.SendInput(1, ctypes.byref(down), ctypes.sizeof(INPUT))
         ctypes.windll.user32.SendInput(1, ctypes.byref(up), ctypes.sizeof(INPUT))
         time.sleep(0.012)
+
+
+ALLOWED_LLM_HOSTS = {
+    "api.groq.com",
+    "generativelanguage.googleapis.com",
+    "api.cerebras.ai",
+    "openrouter.ai",
+    "api.mistral.ai",
+}
+
+
+def _sync_llm_proxy(req_data: Dict[str, Any]) -> tuple[int, Dict[str, Any]]:
+    """
+    Executes HTTPS calls (GET `/models` discovery + POST `/chat/completions`)
+    directly from Python so browser CORS restrictions never interfere.
+    """
+    target_url = str(req_data.get("url", "")).strip()
+    http_method = str(req_data.get("method", "POST")).strip().upper()
+    if http_method not in ("GET", "POST"):
+        http_method = "POST"
+
+    parsed = urllib.parse.urlparse(target_url)
+    if parsed.scheme != "https" or parsed.hostname not in ALLOWED_LLM_HOSTS:
+        return 400, {"ok": False, "error": f"Host no permitido: {parsed.hostname}"}
+
+    headers_in = req_data.get("headers") if isinstance(req_data.get("headers"), dict) else {}
+    body_obj = req_data.get("body")
+    body_bytes = (
+        json.dumps(body_obj).encode("utf-8")
+        if (http_method == "POST" and body_obj is not None)
+        else None
+    )
+
+    out_headers = {
+        "Accept": "application/json",
+        "User-Agent": "JARVIS-Spatial-Desktop/1.0",
+    }
+    if http_method == "POST":
+        out_headers["Content-Type"] = "application/json"
+
+    for k, v in headers_in.items():
+        if isinstance(v, str) and v.strip():
+            out_headers[k] = v.strip()
+
+    req = urllib.request.Request(
+        target_url,
+        data=body_bytes,
+        headers=out_headers,
+        method=http_method,
+    )
+
+    ctx = ssl.create_default_context()
+    try:
+        with urllib.request.urlopen(req, timeout=14, context=ctx) as resp:
+            raw_text = resp.read().decode("utf-8", errors="replace")
+            try:
+                parsed_json = json.loads(raw_text)
+            except Exception:
+                parsed_json = {"raw": raw_text}
+            return 200, {"ok": True, "status": resp.status, "data": parsed_json}
+    except urllib.error.HTTPError as http_err:
+        err_body = http_err.read().decode("utf-8", errors="replace")
+        short_msg = err_body[:240]
+        try:
+            err_json = json.loads(err_body)
+            if isinstance(err_json, dict):
+                err_obj = err_json.get("error")
+                if isinstance(err_obj, dict) and err_obj.get("message"):
+                    short_msg = str(err_obj["message"])
+                elif err_json.get("message"):
+                    short_msg = str(err_json["message"])
+        except Exception:
+            pass
+        return 200, {
+            "ok": False,
+            "status": http_err.code,
+            "error": f"HTTP {http_err.code}: {short_msg}",
+        }
+    except Exception as exc:
+        return 200, {"ok": False, "status": 502, "error": str(exc)}
+
+
+async def handle_llm_proxy(body: Dict[str, Any]) -> tuple[int, Dict[str, Any]]:
+    return await asyncio.to_thread(_sync_llm_proxy, body)
 
 
 async def handle_tts(body: Dict[str, Any]) -> Dict[str, Any]:

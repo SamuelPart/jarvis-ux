@@ -119,12 +119,47 @@ class FreeLlmRouter {
         }
 
     private val modelFallbacks = mapOf(
-        LlmProviderId.GROQ to listOf("llama-3.3-70b-versatile", "llama-3.1-8b-instant"),
-        LlmProviderId.GEMINI to listOf("gemini-2.5-flash", "gemini-2.0-flash", "gemini-flash-latest"),
-        LlmProviderId.CEREBRAS to listOf("llama3.1-8b", "llama-3.3-70b"),
+        LlmProviderId.GROQ to listOf(
+            "meta-llama/llama-4-scout-17b-16e-instruct",
+            "openai/gpt-oss-120b",
+            "openai/gpt-oss-20b",
+            "qwen/qwen3-32b",
+            "llama-3.3-70b-versatile"
+        ),
+        LlmProviderId.GEMINI to listOf("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-flash-latest"),
+        LlmProviderId.CEREBRAS to listOf("llama3.1-8b", "qwen-3-32b", "llama-3.3-70b"),
         LlmProviderId.OPENROUTER to listOf("openrouter/free", "meta-llama/llama-3.3-70b-instruct:free"),
         LlmProviderId.MISTRAL to listOf("mistral-small-latest", "open-mistral-nemo")
     )
+
+    private fun discoverLiveModel(slot: ProviderSlotConfig): String? {
+        if (slot.provider == LlmProviderId.OPENROUTER || slot.provider == LlmProviderId.GEMINI) return null
+        val modelsUrl = when (slot.provider) {
+            LlmProviderId.GROQ -> "https://api.groq.com/openai/v1/models"
+            LlmProviderId.CEREBRAS -> "https://api.cerebras.ai/v1/models"
+            LlmProviderId.MISTRAL -> "https://api.mistral.ai/v1/models"
+            else -> return null
+        }
+        val req = Request.Builder()
+            .url(modelsUrl)
+            .addHeader("Authorization", "Bearer ${slot.apiKey.trim()}")
+            .get()
+            .build()
+        return runCatching {
+            httpClient.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) return@use null
+                val root = json.parseToJsonElement(res.body?.string().orEmpty()).jsonObject
+                val arr = root["data"]?.jsonArray ?: return@use null
+                arr.mapNotNull { it.jsonObject["id"]?.jsonPrimitive?.contentOrNull }
+                    .firstOrNull { id ->
+                        !id.contains("whisper") &&
+                            !id.contains("tts") &&
+                            !id.contains("guard") &&
+                            !id.contains("embed")
+                    }
+            }
+        }.getOrNull()
+    }
 
     private fun callProvider(
         slot: ProviderSlotConfig,
@@ -141,6 +176,10 @@ class FreeLlmRouter {
                 if (msg.contains("404") || msg.contains("400")) continue
                 throw e
             }
+        }
+        val liveModel = discoverLiveModel(slot)
+        if (!liveModel.isNullOrBlank() && liveModel !in candidates) {
+            return callProviderWithModel(slot, liveModel, userPrompt)
         }
         throw lastException ?: IOException("HTTP 404")
     }

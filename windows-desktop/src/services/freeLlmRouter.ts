@@ -76,9 +76,15 @@ function extractJsonObject(raw: string): JarvisStructuredIntent {
 }
 
 const MODEL_FALLBACKS: Record<LlmProviderId, string[]> = {
-  groq: ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant'],
-  gemini: ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-flash-latest'],
-  cerebras: ['llama3.1-8b', 'llama-3.3-70b'],
+  groq: [
+    'meta-llama/llama-4-scout-17b-16e-instruct',
+    'openai/gpt-oss-120b',
+    'openai/gpt-oss-20b',
+    'qwen/qwen3-32b',
+    'llama-3.3-70b-versatile',
+  ],
+  gemini: ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-flash-latest'],
+  cerebras: ['llama3.1-8b', 'qwen-3-32b', 'llama-3.3-70b'],
   openrouter: [
     'openrouter/free',
     'meta-llama/llama-3.3-70b-instruct:free',
@@ -86,6 +92,84 @@ const MODEL_FALLBACKS: Record<LlmProviderId, string[]> = {
   ],
   mistral: ['mistral-small-latest', 'open-mistral-nemo'],
 };
+
+const MODELS_LIST_ENDPOINTS: Partial<Record<LlmProviderId, string>> = {
+  groq: 'https://api.groq.com/openai/v1/models',
+  cerebras: 'https://api.cerebras.ai/v1/models',
+  mistral: 'https://api.mistral.ai/v1/models',
+};
+
+async function discoverLiveChatModel(
+  provider: ProviderConfig
+): Promise<string | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 7000);
+  try {
+    const isTauriProtocol =
+      typeof window !== 'undefined' &&
+      (window.location.protocol === 'tauri:' ||
+        window.location.hostname === 'tauri.localhost');
+    const proxyEndpoint = isTauriProtocol
+      ? 'http://127.0.0.1:8765/llm-proxy'
+      : '/sidecar/llm-proxy';
+
+    if (provider.id === 'gemini') {
+      const url = `${provider.endpoint}?key=${encodeURIComponent(provider.apiKey.trim())}`;
+      const res = await fetch(proxyEndpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({ url, method: 'GET', headers: {} }),
+      });
+      if (!res.ok) return null;
+      const wrapped = await res.json();
+      const models = (wrapped?.data?.models ?? []) as Array<{
+        name?: string;
+        supportedGenerationMethods?: string[];
+      }>;
+      const preferred = models.find(
+        (m) =>
+          m.name?.includes('flash') &&
+          m.supportedGenerationMethods?.includes('generateContent')
+      ) ?? models.find((m) => m.supportedGenerationMethods?.includes('generateContent'));
+      return preferred?.name ? preferred.name.replace(/^models\//, '') : null;
+    }
+
+    const listUrl = MODELS_LIST_ENDPOINTS[provider.id];
+    if (!listUrl) return null;
+
+    const res = await fetch(proxyEndpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      body: JSON.stringify({
+        url: listUrl,
+        method: 'GET',
+        headers: { Authorization: `Bearer ${provider.apiKey.trim()}` },
+      }),
+    });
+    if (!res.ok) return null;
+    const wrapped = await res.json();
+    const list = (wrapped?.data?.data ?? []) as Array<{ id?: string }>;
+    const chatModels = list
+      .map((m) => m.id ?? '')
+      .filter(
+        (id) =>
+          id &&
+          !id.includes('whisper') &&
+          !id.includes('tts') &&
+          !id.includes('playai') &&
+          !id.includes('guard') &&
+          !id.includes('embed') &&
+          !id.includes('moderation')
+      );
+    return chatModels[0] ?? null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export function detectKeyProviderMismatch(
   slotId: LlmProviderId,
@@ -286,11 +370,22 @@ async function callSingleProvider(
       lastError = err;
       const msg = err instanceof Error ? err.message : '';
       // Retry next model in same provider when model slug returns 404 or 400
-      if (msg.includes('404') || msg.includes('400')) {
+    if (msg.includes('404') || msg.includes('400')) {
         continue;
       }
       throw err;
     }
+  }
+
+  // Dynamic self-healing discovery: query `/models` for whatever chat model is currently active on the user's account
+  const discoveredModel = await discoverLiveChatModel(provider);
+  if (discoveredModel && !candidateModels.includes(discoveredModel)) {
+    return await callSingleProviderWithModel(
+      provider,
+      discoveredModel,
+      userPrompt,
+      currentPlatform
+    );
   }
 
   throw lastError instanceof Error ? lastError : new Error('HTTP 404');
@@ -506,7 +601,11 @@ export async function pingProviderLatency(
     };
   } catch (err) {
     const elapsed = Math.round(performance.now() - started);
-    const msg = err instanceof Error ? err.message : 'Error de red';
+    let msg = err instanceof Error ? err.message : 'Error de red';
+    if (msg.includes('402') || msg.includes('billing_no_api_budget')) {
+      msg =
+        'En Mistral falta activar el plan gratuito "Experiment" (0 USD) en console.mistral.ai/billing, o desactiva esta casilla.';
+    }
     const isRateLimited = msg.includes('429');
     return {
       ok: false,
