@@ -14,7 +14,9 @@ import ctypes
 from ctypes import wintypes
 import io
 import json
+import mimetypes
 import os
+from pathlib import Path
 import platform
 import subprocess
 import sys
@@ -355,20 +357,52 @@ STATUS_TEXT = {
 }
 
 
-def _build_http_response(status: int, payload: Dict[str, Any] | None = None) -> bytes:
-    body_bytes = json.dumps(payload).encode("utf-8") if payload is not None else b""
+# Static UI directory produced by `npm run build` (`windows-desktop/dist`)
+DIST_DIR = (Path(__file__).resolve().parent.parent / "dist").resolve()
+
+
+def _build_raw_response(status: int, content_type: str, body_bytes: bytes) -> bytes:
     headers = [
         f"HTTP/1.1 {status} {STATUS_TEXT.get(status, 'OK')}",
-        "Content-Type: application/json; charset=utf-8",
+        f"Content-Type: {content_type}",
         f"Content-Length: {len(body_bytes)}",
         "Access-Control-Allow-Origin: *",
         "Access-Control-Allow-Methods: GET, POST, OPTIONS",
         "Access-Control-Allow-Headers: Content-Type, Authorization",
+        "Cache-Control: no-cache",
         "Connection: close",
         "",
         "",
     ]
     return "\r\n".join(headers).encode("ascii") + body_bytes
+
+
+def _build_http_response(status: int, payload: Dict[str, Any] | None = None) -> bytes:
+    body_bytes = json.dumps(payload).encode("utf-8") if payload is not None else b""
+    return _build_raw_response(status, "application/json; charset=utf-8", body_bytes)
+
+
+def _serve_static_ui(path: str) -> bytes | None:
+    if not DIST_DIR.exists():
+        return None
+    rel = path.lstrip("/") or "index.html"
+    candidate = (DIST_DIR / rel).resolve()
+    if not str(candidate).startswith(str(DIST_DIR)) or not candidate.is_file():
+        candidate = DIST_DIR / "index.html"
+    if not candidate.is_file():
+        return None
+
+    mime, _ = mimetypes.guess_type(str(candidate))
+    if candidate.suffix == ".js":
+        mime = "application/javascript; charset=utf-8"
+    elif candidate.suffix == ".css":
+        mime = "text/css; charset=utf-8"
+    elif candidate.suffix == ".svg":
+        mime = "image/svg+xml"
+    elif not mime:
+        mime = "text/html; charset=utf-8"
+
+    return _build_raw_response(200, mime, candidate.read_bytes())
 
 
 async def _handle_client(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
@@ -383,7 +417,9 @@ async def _handle_client(reader: asyncio.StreamReader, writer: asyncio.StreamWri
             return
 
         method = request_line[0].upper()
-        path = request_line[1].split("?", 1)[0]
+        raw_path = request_line[1].split("?", 1)[0]
+        # Normalize optional `/sidecar` prefix so compiled UI & dev UI share one backend seamlessly
+        path = raw_path[8:] if raw_path.startswith("/sidecar/") else raw_path
 
         content_length = 0
         for line in lines[1:]:
@@ -414,6 +450,12 @@ async def _handle_client(reader: asyncio.StreamReader, writer: asyncio.StreamWri
             data = json.loads(body_raw.decode("utf-8") or "{}")
             status_code, result = await handle_execute(data)
             resp = _build_http_response(status_code, result)
+        elif method in ("GET", "HEAD"):
+            static_resp = _serve_static_ui(raw_path)
+            if static_resp is not None:
+                resp = static_resp
+            else:
+                resp = _build_http_response(404, {"ok": False, "detail": f"Ruta no encontrada: {path}"})
         else:
             resp = _build_http_response(404, {"ok": False, "detail": f"Ruta no encontrada: {path}"})
 
