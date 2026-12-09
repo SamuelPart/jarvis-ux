@@ -46,7 +46,8 @@ echo.
 echo ============================================================
 echo   LISTO: Ya tienes el icono JARVIS en tu Escritorio y Menu Inicio.
 echo   JARVIS también arranca solo al encender el PC (carpeta Startup):
-echo   el sidecar queda activo, pero el microfono solo se activa al tocarlo.
+echo   el sidecar queda activo y la escucha en segundo plano solo responde tras "Jarvis".
+echo   Usa el botón JARVIS EN 2º PLANO si quieres apagar esa escucha.
 echo   Puedes cerrar esta consola y abrirlo siempre desde el icono.
 echo ============================================================
 pause

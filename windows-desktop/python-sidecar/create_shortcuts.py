@@ -54,7 +54,7 @@ MakeShortcut sStartup, "{app_script}", "JARVIS.lnk"
 
     try:
         subprocess.run(["cscript.exe", "//NoLogo", vbs_path], check=True)
-        print("Accesos directos 'JARVIS' creados en tu Escritorio y Menu Inicio, con arranque automático en Inicio de sesión. El micrófono solo se activa bajo demanda.")
+        print("Accesos directos 'JARVIS' creados en tu Escritorio y Menu Inicio, con arranque automático en Inicio de sesión y escucha en segundo plano.")
     finally:
         try:
             os.remove(vbs_path)

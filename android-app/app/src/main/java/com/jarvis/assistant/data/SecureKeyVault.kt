@@ -81,9 +81,10 @@ class SecureKeyVault(context: Context) {
         get() = prefs.getString("jarvis_lan_pc_name", "") ?: ""
         set(value) = prefs.edit().putString("jarvis_lan_pc_name", value.trim()).apply()
 
+    // New key + default ON: the user asked for background Jarvis activation; general STT remains visibly toggleable.
     var alwaysListeningWakeWord: Boolean
-        get() = prefs.getBoolean("jarvis_always_wake_word", false)
-        set(value) = prefs.edit().putBoolean("jarvis_always_wake_word", value).apply()
+        get() = prefs.getBoolean("jarvis_background_jarvis_stt", true)
+        set(value) = prefs.edit().putBoolean("jarvis_background_jarvis_stt", value).apply()
 
     val deviceKey: String
         get() {
