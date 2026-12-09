@@ -24,5 +24,9 @@ class JarvisBootReceiver : BroadcastReceiver() {
         if (vault.alwaysListeningWakeWord && hasMic) {
             JarvisWakeWordService.start(context)
         }
+        if (vault.orbOverlayEnabled && android.provider.Settings.canDrawOverlays(context)) {
+            OrbOverlayService.start(context)
+            OrbWidgetProvider.updateAll(context)
+        }
     }
 }

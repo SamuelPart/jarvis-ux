@@ -289,14 +289,30 @@ export const App: React.FC = () => {
         'Ejecutando acción en Windows...'
       );
 
+      const isGuardianVoice =
+        cmd.command_type === 'SPEAK_TEXT' && cmd.payload_json?.source === 'guardian';
       const execResult = await executeLocalWindowsCommand(
         cmd.command_type,
-        cmd.payload_json ?? {}
+        isGuardianVoice ? { ...(cmd.payload_json ?? {}), __ui: 'react' } : cmd.payload_json ?? {}
       );
 
       setAssistantReply(execResult.responseText);
-      const isGuardianVoice =
-        cmd.command_type === 'SPEAK_TEXT' && cmd.payload_json?.source === 'guardian';
+
+      if (isGuardianVoice) {
+        const rawText = typeof cmd.payload_json?.text === 'string' ? cmd.payload_json.text : '';
+        const appMatch = rawText.match(/^Alerta urgente de ([^.]+)\./i);
+        const sourceName = appMatch?.[1]?.trim() || 'Android';
+        const body = rawText.replace(/^Alerta urgente de [^.]+\.\s*/i, '').trim().slice(0, 180);
+        setWindowsGuardianAlert({
+          id: `guardian-remote-${cmd.id}`,
+          source: sourceName,
+          title: 'Vigía Android · urgente',
+          body,
+          advice: 'Atiéndela ahora. Se repite 3 veces con calma (Android + Windows).',
+          priority: 'URGENT',
+          created_at: Date.now() / 1000,
+        });
+      }
 
       await bridgeRef.current?.markCommandResult(
         cmd.id,

@@ -51,6 +51,7 @@ try:
         guardian_status,
         get_alerts as guardian_get_alerts,
         clear_alerts as guardian_clear_alerts,
+        add_alert as guardian_add_alert,
         poll_notifications_once,
         set_guardian_enabled,
         update_guardian_config,
@@ -77,6 +78,9 @@ except Exception:
 
     def guardian_clear_alerts() -> int:
         return 0
+
+    def guardian_add_alert(app_name: str, title: str, body: str, assessment: Dict[str, Any]):
+        return None
 
     def guardian_speak_sequence(text: str, repeats: int = 3, interval_seconds: int = 45) -> bool:
         return False
@@ -753,7 +757,18 @@ async def handle_execute(body: Dict[str, Any]) -> tuple[int, Dict[str, Any]]:
                 interval_seconds = int(payload.get("interval_seconds", 45))
             except Exception:
                 repeats, interval_seconds = 3, 45
-            if not dry_run:
+            if not dry_run and str(payload.get("__ui", "")).lower() != "react":
+                # LAN path from Android: enqueue so the orb/station can surface it.
+                # React already renders its own alert for the Supabase path.
+                try:
+                    guardian_add_alert(
+                        "Android",
+                        "Vigía Android · urgente",
+                        text,
+                        {"advice": "Aviso urgente desde tu Android: atiende el mensaje o la llamada.", "priority": "URGENT"},
+                    )
+                except Exception:
+                    pass
                 asyncio.create_task(asyncio.to_thread(guardian_speak_sequence, text, repeats, interval_seconds))
             return 200, {"ok": True, "command_type": cmd, "response_text": "Vigía Windows: 3 avisos calmados programados (o silencio si son horas de quietud)."}
         return 200, {"ok": True, "command_type": cmd, "response_text": text}
