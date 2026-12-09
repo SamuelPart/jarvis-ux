@@ -33,14 +33,14 @@ enum class LlmProviderId(
     ),
     CEREBRAS(
         displayName = "Cerebras Inference",
-        subtitle = "Llama 3.3 70B · Wafer-Scale baja latencia",
-        defaultModel = "llama-3.3-70b",
+        subtitle = "Llama 3.1 / 3.3 · Wafer-Scale baja latencia",
+        defaultModel = "llama3.1-8b",
         endpoint = "https://api.cerebras.ai/v1/chat/completions"
     ),
     OPENROUTER(
         displayName = "OpenRouter (:free)",
-        subtitle = "Pool comunitario gratuito multi-modelo",
-        defaultModel = "meta-llama/llama-3.3-70b-instruct:free",
+        subtitle = "Auto-Router gratuito multi-modelo (:free)",
+        defaultModel = "openrouter/free",
         endpoint = "https://openrouter.ai/api/v1/chat/completions"
     ),
     MISTRAL(

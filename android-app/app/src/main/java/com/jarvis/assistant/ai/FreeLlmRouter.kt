@@ -118,15 +118,43 @@ class FreeLlmRouter {
             }
         }
 
+    private val modelFallbacks = mapOf(
+        LlmProviderId.GROQ to listOf("llama-3.3-70b-versatile", "llama-3.1-8b-instant"),
+        LlmProviderId.GEMINI to listOf("gemini-2.5-flash", "gemini-2.0-flash", "gemini-flash-latest"),
+        LlmProviderId.CEREBRAS to listOf("llama3.1-8b", "llama-3.3-70b"),
+        LlmProviderId.OPENROUTER to listOf("openrouter/free", "meta-llama/llama-3.3-70b-instruct:free"),
+        LlmProviderId.MISTRAL to listOf("mistral-small-latest", "open-mistral-nemo")
+    )
+
     private fun callProvider(
         slot: ProviderSlotConfig,
+        userPrompt: String
+    ): JarvisStructuredIntent {
+        val candidates = (listOf(slot.provider.defaultModel) + modelFallbacks[slot.provider].orEmpty()).distinct()
+        var lastException: Exception? = null
+        for (modelName in candidates) {
+            try {
+                return callProviderWithModel(slot, modelName, userPrompt)
+            } catch (e: Exception) {
+                lastException = e
+                val msg = e.message.orEmpty()
+                if (msg.contains("404") || msg.contains("400")) continue
+                throw e
+            }
+        }
+        throw lastException ?: IOException("HTTP 404")
+    }
+
+    private fun callProviderWithModel(
+        slot: ProviderSlotConfig,
+        modelName: String,
         userPrompt: String
     ): JarvisStructuredIntent {
         val mediaType = "application/json; charset=utf-8".toMediaType()
 
         if (slot.provider == LlmProviderId.GEMINI) {
             val url =
-                "${slot.provider.endpoint}/${slot.provider.defaultModel}:generateContent?key=${slot.apiKey.trim()}"
+                "${slot.provider.endpoint}/${modelName}:generateContent?key=${slot.apiKey.trim()}"
             val payload = buildJsonObject {
                 putJsonObject("systemInstruction") {
                     put("parts", buildJsonArray {
@@ -171,7 +199,7 @@ class FreeLlmRouter {
 
         // OpenAI-compatible providers (Groq, Cerebras, OpenRouter, Mistral)
         val bodyObj = buildJsonObject {
-            put("model", slot.provider.defaultModel)
+            put("model", modelName)
             put("temperature", 0.15)
             put("messages", buildJsonArray {
                 addJsonObject {

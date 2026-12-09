@@ -37,8 +37,8 @@ export const DEFAULT_PROVIDERS: ProviderConfig[] = [
   {
     id: 'cerebras',
     name: 'Cerebras Inference',
-    subtitle: 'Llama 3.3 70B · Wafer-Scale baja latencia',
-    defaultModel: 'llama-3.3-70b',
+    subtitle: 'Llama 3.1 / 3.3 · Wafer-Scale baja latencia',
+    defaultModel: 'llama3.1-8b',
     endpoint: 'https://api.cerebras.ai/v1/chat/completions',
     docsUrl: 'https://cloud.cerebras.ai',
     enabled: true,
@@ -49,8 +49,8 @@ export const DEFAULT_PROVIDERS: ProviderConfig[] = [
   {
     id: 'openrouter',
     name: 'OpenRouter (:free)',
-    subtitle: 'Pool comunitario gratuito multi-modelo',
-    defaultModel: 'meta-llama/llama-3.3-70b-instruct:free',
+    subtitle: 'Auto-Router gratuito multi-modelo (:free)',
+    defaultModel: 'openrouter/free',
     endpoint: 'https://openrouter.ai/api/v1/chat/completions',
     docsUrl: 'https://openrouter.ai/keys',
     enabled: true,

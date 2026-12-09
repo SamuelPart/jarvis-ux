@@ -75,18 +75,52 @@ function extractJsonObject(raw: string): JarvisStructuredIntent {
   };
 }
 
-async function callSingleProvider(
+const MODEL_FALLBACKS: Record<LlmProviderId, string[]> = {
+  groq: ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant'],
+  gemini: ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-flash-latest'],
+  cerebras: ['llama3.1-8b', 'llama-3.3-70b'],
+  openrouter: [
+    'openrouter/free',
+    'meta-llama/llama-3.3-70b-instruct:free',
+    'google/gemma-3-27b-it:free',
+  ],
+  mistral: ['mistral-small-latest', 'open-mistral-nemo'],
+};
+
+export function detectKeyProviderMismatch(
+  slotId: LlmProviderId,
+  apiKey: string
+): string | null {
+  const k = apiKey.trim();
+  if (!k) return null;
+  if (k.startsWith('gsk_') && slotId !== 'groq') {
+    return 'Esta clave empieza con "gsk_" (pertenece a Groq Cloud). Pégala en la tarjeta 01 · Groq Cloud.';
+  }
+  if (k.startsWith('AIza') && slotId !== 'gemini') {
+    return 'Esta clave empieza con "AIza" (pertenece a Google AI Studio / Gemini). Pégala en la tarjeta 02 · Google AI Studio.';
+  }
+  if (k.startsWith('sk-or-') && slotId !== 'openrouter') {
+    return 'Esta clave empieza con "sk-or-" (pertenece a OpenRouter). Pégala en la tarjeta 04 · OpenRouter.';
+  }
+  if (k.startsWith('csk-') && slotId !== 'cerebras') {
+    return 'Esta clave empieza con "csk-" (pertenece a Cerebras). Pégala en la tarjeta 03 · Cerebras.';
+  }
+  return null;
+}
+
+async function callSingleProviderWithModel(
   provider: ProviderConfig,
+  modelName: string,
   userPrompt: string,
   currentPlatform: DevicePlatform
-): Promise<{ intent: JarvisStructuredIntent; latencyMs: number }> {
+): Promise<{ intent: JarvisStructuredIntent; latencyMs: number; modelUsed: string }> {
   const started = performance.now();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
   try {
     if (provider.id === 'gemini') {
-      const url = `${provider.endpoint}/${provider.defaultModel}:generateContent?key=${encodeURIComponent(
+      const url = `${provider.endpoint}/${modelName}:generateContent?key=${encodeURIComponent(
         provider.apiKey.trim()
       )}`;
       const response = await fetch(url, {
@@ -111,7 +145,8 @@ async function callSingleProvider(
       });
 
       if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
+        const errBody = await response.text().catch(() => '');
+        throw new Error(`HTTP ${response.status}${errBody ? ` (${modelName})` : ''}`);
       }
 
       const data = await response.json();
@@ -120,6 +155,7 @@ async function callSingleProvider(
       return {
         intent: extractJsonObject(content),
         latencyMs: Math.round(performance.now() - started),
+        modelUsed: modelName,
       };
     }
 
@@ -134,7 +170,7 @@ async function callSingleProvider(
     }
 
     const body: Record<string, unknown> = {
-      model: provider.defaultModel,
+      model: modelName,
       temperature: 0.15,
       messages: [
         { role: 'system', content: buildSystemPrompt(currentPlatform) },
@@ -154,7 +190,7 @@ async function callSingleProvider(
     });
 
     if (!response.ok) {
-      throw new Error(`HTTP ${response.status}`);
+      throw new Error(`HTTP ${response.status} (${modelName})`);
     }
 
     const data = await response.json();
@@ -162,10 +198,43 @@ async function callSingleProvider(
     return {
       intent: extractJsonObject(content),
       latencyMs: Math.round(performance.now() - started),
+      modelUsed: modelName,
     };
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function callSingleProvider(
+  provider: ProviderConfig,
+  userPrompt: string,
+  currentPlatform: DevicePlatform
+): Promise<{ intent: JarvisStructuredIntent; latencyMs: number; modelUsed: string }> {
+  const mismatch = detectKeyProviderMismatch(provider.id, provider.apiKey);
+  if (mismatch) {
+    throw new Error(mismatch);
+  }
+
+  const candidateModels = Array.from(
+    new Set([provider.defaultModel, ...(MODEL_FALLBACKS[provider.id] ?? [])])
+  );
+
+  let lastError: unknown = null;
+  for (const model of candidateModels) {
+    try {
+      return await callSingleProviderWithModel(provider, model, userPrompt, currentPlatform);
+    } catch (err) {
+      lastError = err;
+      const msg = err instanceof Error ? err.message : '';
+      // Retry next model in same provider when model slug returns 404 or 400
+      if (msg.includes('404') || msg.includes('400')) {
+        continue;
+      }
+      throw err;
+    }
+  }
+
+  throw lastError instanceof Error ? lastError : new Error('HTTP 404');
 }
 
 /**
@@ -320,7 +389,7 @@ export async function routeJarvisPrompt(
 
   for (const provider of activeProviders) {
     try {
-      const { intent, latencyMs } = await callSingleProvider(
+      const { intent, latencyMs, modelUsed } = await callSingleProvider(
         provider,
         userPrompt,
         currentPlatform
@@ -329,7 +398,7 @@ export async function routeJarvisPrompt(
         intent,
         providerUsed: provider.id,
         providerLabel: provider.name,
-        modelUsed: provider.defaultModel,
+        modelUsed,
         latencyMs,
         failoverTrail,
       };
