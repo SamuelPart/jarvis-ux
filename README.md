@@ -22,11 +22,19 @@ JARVIS rechaza deliberadamente cualquier estética cyberpunk o colores fluoresce
 
 ### Núcleo Central Vivo (Acoustic Mesh Sphere)
 En el centro de ambas aplicaciones vive una **esfera orgánica tridimensional / malla acústica** de vidrio óptico y titanio líquido que reacciona a 60–120 FPS con físicas de resorte (`spring`):
+
 1. **Idle (Reposo):** Flotación ingrávida con respiración armónica de baja frecuencia en plata y grafito.
 2. **Listening (Escuchando):** Deformación orgánica en tiempo real según amplitud y bandas de frecuencia vocal + punto indicador en Ámbar Polestar (`#E06D3B`).
 3. **Thinking (Procesando):** Compresión centrípeta fluida mientras la telemetría monoespaciada (`JetBrains Mono`) muestra el proveedor activo y la latencia en `ms`.
 4. **Speaking (Hablando):** Ondulación armónica concéntrica sincronizada con `TextToSpeech` (Android) o `edge-tts` (Windows).
 5. **Remote Sync (Puente Activo):** Transición espacial direccional que traza el despacho de la orden entre el móvil y la PC en tiempo real.
+
+### Dos gafas de producto, una misma materia
+La reconstrucción **Quiet Luxury** separa deliberadamente la ergonomía por plataforma:
+
+- **Android — immersive compact:** cabecera mínima, esfera dominante hacia el centro, contexto de estado bajo ella, rail de órdenes rápidas, **composer inferior persistente** y **navegación inferior** con `Núcleo · Ecosistema · Motor · Historial`. Las tarjetas de escucha en segundo plano y control táctil son compactas y reversibles; nada se procesa hasta escuchar “Jarvis”.
+- **Windows — command workstation:** ventana panorámica nativa (`1380×860`, mínimo `1120×680`, empaquetada también en la ruta Chromium/Tauri), **rail izquierdo de modos** (`Núcleo · Ecosistema · Motor IA`), lienzo central de esfera, **deck derecho de telemetría** (router, CPU/RAM/batería, enlaces y escucha) y **deck inferior** con memoria continua, cola de enjambre PC↔Android, consola de órdenes y composer persistente.
+- **Material compartido:** obsidiana anodizada, grafito, vidrio esmerilado, titanio pulido y un único acento ámbar Polestar. Sin neón; la jerarquía se construye con escala editorial, filetes de 1 px, micro-etiquetas monoespaciadas y respiración espacial, no con colores saturados.
 
 ---
 

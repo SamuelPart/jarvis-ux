@@ -42,6 +42,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.jarvis.assistant.data.ConnectedDeviceDto
+import com.jarvis.assistant.ui.components.ScreenHeader
 import com.jarvis.assistant.ui.theme.JarvisPalette
 
 @Composable
@@ -89,9 +90,14 @@ fun EcosystemScreen(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp),
+            .padding(horizontal = 16.dp, vertical = 2.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        ScreenHeader(
+            eyebrow = "Ecosistema en vivo",
+            title = "Tu constelación de dispositivos"
+        )
+
         // 1. Live Device Status Pair (Android + Windows)
         Row(
             modifier = Modifier.fillMaxWidth(),

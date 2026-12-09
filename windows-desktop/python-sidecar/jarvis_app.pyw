@@ -69,7 +69,7 @@ def main() -> None:
             [
                 host_exe,
                 f"--app={APP_URL}",
-                "--window-size=510,760",
+                "--window-size=1380,860",
                 f"--user-data-dir={profile_dir}",
                 "--no-first-run",
                 "--no-default-browser-check",

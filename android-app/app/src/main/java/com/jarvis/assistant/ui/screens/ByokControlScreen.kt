@@ -30,6 +30,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.jarvis.assistant.data.LlmProviderId
 import com.jarvis.assistant.data.ProviderSlotConfig
+import com.jarvis.assistant.ui.components.ScreenHeader
 import com.jarvis.assistant.ui.theme.JarvisPalette
 
 @Composable
@@ -41,9 +42,16 @@ fun ByokControlScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 20.dp),
+            .padding(horizontal = 16.dp, vertical = 2.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        item {
+            ScreenHeader(
+                eyebrow = "Motor de inferencia",
+                title = "BYOK · tu cerebro, tus claves"
+            )
+        }
+
         item {
             Column(
                 modifier = Modifier

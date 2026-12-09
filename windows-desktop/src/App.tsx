@@ -1,22 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
-  BatteryCharging,
-  Brain,
-  Cpu,
-  HardDrive,
-  Layers,
   Mic,
   MicOff,
   Minus,
-  RotateCcw,
   SendHorizontal,
-  SlidersHorizontal,
-  Volume2,
 } from 'lucide-react';
 import { AcousticMeshSphere } from './components/AcousticMeshSphere';
 import { ByokSettingsPanel } from './components/ByokSettingsPanel';
 import { EcosystemPanel } from './components/EcosystemPanel';
+import { HistoryDeck, TelemetryDeck, WorkstationRail } from './components/WorkstationChrome';
 import {
   ConnectedDeviceRecord,
   ConversationTurn,
@@ -604,348 +597,231 @@ export const App: React.FC = () => {
   const configuredCount = providers.filter((p) => p.enabled && p.apiKey.trim().length > 8).length;
 
   return (
-    <div className="h-screen w-screen flex items-center justify-center p-3 sm:p-5 select-none">
-      {/* Main Spatial Floating Island */}
+    <div className="workstation-shell select-none">
       <motion.main
-        initial={{ opacity: 0, scale: 0.96, y: 10 }}
+        initial={{ opacity: 0, scale: 0.985, y: 10 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
-        transition={{ type: 'spring', stiffness: 320, damping: 30 }}
-        className="spatial-glass w-full max-w-[492px] h-full max-h-[736px] rounded-[28px] flex flex-col overflow-hidden"
+        transition={{ type: 'spring', stiffness: 260, damping: 30 }}
+        className="workstation-frame"
       >
-        {/* Top Draggable Precision Titlebar */}
-        <header
-          data-tauri-drag-region
-          className="px-5 pt-4 pb-3 flex items-center justify-between border-b border-white/[0.07]"
-        >
-          <div className="flex items-center gap-2.5" data-tauri-drag-region>
-            <div className="w-2 h-2 rounded-full bg-polestar-amber" />
-            <span className="text-xs font-semibold tracking-[0.22em] text-alabaster uppercase">
-              JARVIS
-            </span>
-            <span className="font-mono text-[10px] px-2 py-0.5 rounded-full bg-white/[0.04] border border-white/10 text-titanium">
-              SPATIAL OS · v1.0
-            </span>
+        {/* Precision drag titlebar */}
+        <header data-tauri-drag-region className="workstation-titlebar">
+          <div className="titlebar-cluster" data-tauri-drag-region>
+            <div className="titlebar-sigil" aria-hidden="true" />
+            <div>
+              <div className="titlebar-title">JARVIS / Mando</div>
+              <div className="titlebar-sub">SPATIAL OS · ESTACIÓN WINDOWS</div>
+            </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="titlebar-cluster no-drag">
+            <span className="titlebar-index">SPATIAL OS · 2026</span>
+            <span className="titlebar-divider" aria-hidden="true" />
             <button
               type="button"
               onClick={() => setAlwaysWakePc((v) => !v)}
               title="Segundo plano: JARVIS oye y solo responde tras escuchar 'Jarvis'; no procesa ni ejecuta conversación ambiental"
-              className={`inline-flex items-center gap-1.5 font-mono text-[10px] px-2.5 py-1 rounded-full border transition-colors ${
-                alwaysWakePc
-                  ? 'bg-polestar-amber/15 border-polestar-amber/50 text-alabaster'
-                  : 'bg-white/[0.03] border-white/10 text-titanium hover:text-alabaster'
-              }`}
+              className={`quiet-toggle ${alwaysWakePc ? 'is-on' : ''}`}
             >
-              <span
-                className={`w-1.5 h-1.5 rounded-full ${
-                  alwaysWakePc ? 'bg-polestar-amber animate-pulse' : 'bg-titanium'
-                }`}
-              />
-              {alwaysWakePc ? 'JARVIS EN 2º PLANO ON' : 'JARVIS EN 2º PLANO OFF'}
+              <span className="quiet-toggle-dot" />
+              {alwaysWakePc ? 'JARVIS EN 2º PLANO ACTIVADO' : 'ACTIVAR ESCUCHA EN 2º PLANO'}
             </button>
             <button
               type="button"
               onClick={() => void handleMinimizeWindow()}
               title="Ocultar en bandeja del sistema"
-              className="w-7 h-7 rounded-full bg-white/[0.04] hover:bg-white/[0.1] border border-white/10 flex items-center justify-center text-titanium hover:text-alabaster transition-colors"
+              className="window-button"
+              aria-label="Ocultar JARVIS"
             >
-              <Minus className="w-3.5 h-3.5" />
+              <Minus size={14} strokeWidth={1.7} />
             </button>
           </div>
         </header>
 
-        {/*Segmented Spatial Navigation */}
-        <nav className="px-5 pt-3">
-          <div className="grid grid-cols-3 p-1 rounded-2xl bg-obsidian/80 border border-white/[0.08]">
-            {(
-              [
-                { id: 'core', label: 'Núcleo', icon: Volume2 },
-                { id: 'ecosystem', label: 'Ecosistema', icon: Layers },
-                {
-                  id: 'byok',
-                  label: `Motor IA (${configuredCount}/5)`,
-                  icon: SlidersHorizontal,
-                },
-              ] as const
-            ).map((tab) => {
-              const Icon = tab.icon;
-              const active = activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`relative py-1.5 px-2 rounded-xl text-xs font-medium flex items-center justify-center gap-1.5 transition-colors ${
-                    active ? 'text-alabaster' : 'text-titanium hover:text-titanium-silver'
-                  }`}
+        {/* Command workstation: rail / viewport / telemetry */}
+        <div className="workstation-body">
+          <WorkstationRail
+            activeTab={activeTab}
+            onSelect={setActiveTab}
+            configuredCount={configuredCount}
+          />
+
+          <main className="workstation-workspace" aria-label="Espacio de trabajo JARVIS">
+            <AnimatePresence mode="wait">
+              {activeTab === 'core' && (
+                <motion.div
+                  key="core-mode"
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -8 }}
+                  transition={{ duration: 0.18 }}
+                  className="workspace-inner"
                 >
-                  {active && (
-                    <motion.div
-                      layoutId="activeSpatialTab"
-                      transition={{ type: 'spring', stiffness: 400, damping: 32 }}
-                      className="absolute inset-0 rounded-xl bg-white/[0.08] border border-white/[0.12]"
+                  <div className="workspace-kicker">
+                    <span>NÚCLEO ACÚSTICO / EN VIVO</span>
+                    <b>{activeProviderLabel}</b>
+                  </div>
+
+                  <section className="core-stage" aria-label="Esfera acústica interactiva">
+                    <AcousticMeshSphere
+                      state={coreState}
+                      audioLevel={audioLevel}
+                      activeProviderLabel={activeProviderLabel}
+                      latencyMs={latencyMs}
+                      failoverNotice={failoverNotice}
+                      remoteDirection={remoteDirection}
+                      onTriggerVoice={() => void toggleVoiceCapture()}
                     />
-                  )}
-                  <Icon className="w-3.5 h-3.5 relative z-10" />
-                  <span className="relative z-10 truncate">{tab.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </nav>
+                  </section>
 
-        {/* Dynamic Viewport */}
-        <section className="flex-1 overflow-y-auto px-5 py-3">
-          <AnimatePresence mode="wait">
-            {activeTab === 'core' && (
-              <motion.div
-                key="core-view"
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.18 }}
-                className="h-full flex flex-col justify-between"
-              >
-                {/* Live 3D Acoustic Mesh Sphere */}
-                <AcousticMeshSphere
-                  state={coreState}
-                  audioLevel={audioLevel}
-                  activeProviderLabel={activeProviderLabel}
-                  latencyMs={latencyMs}
-                  failoverNotice={failoverNotice}
-                  remoteDirection={remoteDirection}
-                  onTriggerVoice={() => void toggleVoiceCapture()}
-                />
-
-                {/* Editorial Persistent Conversation & Reasoning Card */}
-                <div className="spatial-card rounded-2xl p-3.5 space-y-2 my-1 flex flex-col max-h-[235px]">
-                  <div className="flex items-center justify-between shrink-0">
-                    <div className="flex items-center gap-1.5">
-                      <Brain className="w-3.5 h-3.5 text-polestar-amber" />
-                      <span className="font-mono text-[10px] uppercase tracking-wider text-alabaster">
-                        Memoria Continua ({Math.floor(conversationHistory.length / 2)} turnos · {userFacts.length} recuerdos)
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-[10px] text-titanium-silver">
-                        {activeProviderLabel}
-                      </span>
-                      {conversationHistory.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            clearJarvisMemory();
-                            setConversationHistory([]);
-                            setUserFacts([]);
-                            setLastThought(null);
-                            setAssistantReply('Memoria reiniciada. Empecemos una conversación limpia.');
-                          }}
-                          title="Limpiar memoria de conversación"
-                          className="text-titanium hover:text-alabaster transition-colors"
-                        >
-                          <RotateCcw className="w-3 h-3" />
-                        </button>
-                      )}
-                    </div>
+                  <div className="core-caption" aria-live="polite">
+                    <span>{transcript}</span>
+                    <b>{assistantReply}</b>
                   </div>
 
-                  {lastThought && (
-                    <p className="font-mono text-[10px] text-titanium truncate shrink-0">
-                      Razonamiento: {lastThought}
-                    </p>
-                  )}
-
-                  <div className="flex-1 overflow-y-auto space-y-2 pr-1 select-text">
-                    {conversationHistory.length === 0 ? (
-                      <>
-                        <p className="text-xs text-titanium-silver leading-relaxed">
-                          “{transcript}”
-                        </p>
-                        <div className="h-[1px] bg-white/[0.07]" />
-                        <p className="text-sm font-medium text-alabaster leading-relaxed">
-                          {assistantReply}
-                        </p>
-                      </>
-                    ) : (
-                      conversationHistory.slice(-12).map((turn) => (
-                        <div
-                          key={turn.id}
-                          className={`rounded-xl px-3 py-2 text-xs leading-relaxed ${
-                            turn.role === 'user'
-                              ? 'bg-white/[0.03] text-titanium-silver ml-6 border border-white/[0.06]'
-                              : 'bg-obsidian/70 text-alabaster mr-3 border border-white/10'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between mb-0.5">
-                            <span className="font-mono text-[9px] uppercase tracking-wider text-titanium">
-                              {turn.role === 'user' ? 'Tú' : 'JARVIS'}
-                            </span>
-                            {turn.actionBadge && (
-                              <span className="font-mono text-[9px] text-polestar-amber">
-                                {turn.actionBadge}
-                              </span>
-                            )}
-                          </div>
-                          <p>{turn.content}</p>
-                        </div>
-                      ))
-                    )}
-                    <div ref={historyEndRef} />
+                  <div className="quick-rail" aria-label="Órdenes rápidas">
+                    {[
+                      'Abre YouTube en mi PC',
+                      'Estado del sistema',
+                      'Pon alarma en mi Android',
+                      'Bloquea mi PC',
+                    ].map((chip) => (
+                      <button
+                        key={chip}
+                        type="button"
+                        onClick={() => void processUserUtterance(chip)}
+                        className="quick-chip"
+                      >
+                        {chip}
+                      </button>
+                    ))}
                   </div>
-                </div>
+                </motion.div>
+              )}
 
-                {/* Quick Tactile Command Chips */}
-                <div className="flex items-center gap-1.5 overflow-x-auto py-1 no-scrollbar">
-                  {[
-                    'Abre YouTube en mi PC',
-                    'Estado del sistema',
-                    'Pon alarma en mi Android',
-                    'Bloquea mi PC',
-                  ].map((chip) => (
-                    <button
-                      key={chip}
-                      type="button"
-                      onClick={() => void processUserUtterance(chip)}
-                      className="shrink-0 text-[11px] px-3 py-1.5 rounded-full bg-white/[0.035] hover:bg-white/[0.08] border border-white/10 text-titanium-silver hover:text-alabaster transition-colors"
-                    >
-                      {chip}
-                    </button>
-                  ))}
-                </div>
-              </motion.div>
-            )}
-
-            {activeTab === 'ecosystem' && (
-              <motion.div
-                key="ecosystem-view"
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.18 }}
-              >
-                <EcosystemPanel
-                  supabaseUrl={supabaseUrl}
-                  supabaseAnonKey={supabaseAnonKey}
-                  deviceId={initialBridgeCfg.deviceId}
-                  userEmail={userEmail}
-                  devices={devices}
-                  recentCommands={recentCommands}
-                  telemetry={telemetry}
-                  onSaveSupabaseConfig={(url, key) => {
-                    const saved = saveSupabaseBridgeConfig(url, key);
-                    setSupabaseUrl(saved.url);
-                    setSupabaseAnonKey(saved.anonKey);
-                  }}
-                  onSignIn={async (email, password, isSignUp) => {
-                    if (!bridgeRef.current) return;
-                    const user = isSignUp
-                      ? await bridgeRef.current.signUpWithEmail(email, password)
-                      : await bridgeRef.current.signInWithEmail(email, password);
-                    if (user) {
-                      setUserEmail(user.email ?? email);
-                      setUserId(user.id);
+              {activeTab === 'ecosystem' && (
+                <motion.div
+                  key="ecosystem-mode"
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -8 }}
+                  transition={{ duration: 0.18 }}
+                  className="workstation-panel-scroll"
+                >
+                  <EcosystemPanel
+                    supabaseUrl={supabaseUrl}
+                    supabaseAnonKey={supabaseAnonKey}
+                    deviceId={initialBridgeCfg.deviceId}
+                    userEmail={userEmail}
+                    devices={devices}
+                    recentCommands={recentCommands}
+                    telemetry={telemetry}
+                    onSaveSupabaseConfig={(url, key) => {
+                      const saved = saveSupabaseBridgeConfig(url, key);
+                      setSupabaseUrl(saved.url);
+                      setSupabaseAnonKey(saved.anonKey);
+                    }}
+                    onSignIn={async (email, password, isSignUp) => {
+                      if (!bridgeRef.current) return;
+                      const user = isSignUp
+                        ? await bridgeRef.current.signUpWithEmail(email, password)
+                        : await bridgeRef.current.signInWithEmail(email, password);
+                      if (user) {
+                        setUserEmail(user.email ?? email);
+                        setUserId(user.id);
+                      }
+                    }}
+                    onSignOut={async () => {
+                      await bridgeRef.current?.signOut();
+                      setUserEmail(null);
+                      setUserId(null);
+                      setDevices([]);
+                    }}
+                    onSimulateIncomingAndroidCommand={(cmdText) =>
+                      void handleSimulateRemoteAndroidOrder(cmdText)
                     }
-                  }}
-                  onSignOut={async () => {
-                    await bridgeRef.current?.signOut();
-                    setUserEmail(null);
-                    setUserId(null);
-                    setDevices([]);
-                  }}
-                  onSimulateIncomingAndroidCommand={(cmdText) =>
-                    void handleSimulateRemoteAndroidOrder(cmdText)
-                  }
-                />
-              </motion.div>
-            )}
+                  />
+                </motion.div>
+              )}
 
-            {activeTab === 'byok' && (
-              <motion.div
-                key="byok-view"
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.18 }}
-              >
-                <ByokSettingsPanel
-                  providers={providers}
-                  onChangeProviders={handleUpdateProviders}
-                />
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </section>
+              {activeTab === 'byok' && (
+                <motion.div
+                  key="byok-mode"
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -8 }}
+                  transition={{ duration: 0.18 }}
+                  className="workstation-panel-scroll"
+                >
+                  <ByokSettingsPanel
+                    providers={providers}
+                    onChangeProviders={handleUpdateProviders}
+                  />
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </main>
 
-        {/* Command Input Bar + Precision Monospace Telemetry Footer */}
-        <footer className="px-5 pb-4 pt-2 border-t border-white/[0.07] space-y-2.5 bg-obsidian/45">
-          <form onSubmit={handleSubmitForm} className="flex items-center gap-2">
+          <TelemetryDeck
+            telemetry={telemetry}
+            activeProviderLabel={activeProviderLabel}
+            latencyMs={latencyMs}
+            configuredCount={configuredCount}
+            coreState={coreState}
+            backgroundListening={alwaysWakePc}
+          />
+        </div>
+
+        {/* Lower history / swarm console / command line */}
+        <section className="lower-command-deck" aria-label="Historial y consola JARVIS">
+          <form onSubmit={handleSubmitForm} className="command-console">
             <button
               type="button"
               onClick={() => void toggleVoiceCapture()}
-              className={`w-9 h-9 rounded-xl flex items-center justify-center border transition-colors shrink-0 ${
-                coreState === 'listening'
-                  ? 'bg-polestar-amber text-obsidian border-polestar-amber'
-                  : 'bg-white/[0.05] hover:bg-white/[0.1] text-alabaster border-white/10'
-              }`}
+              className={`console-button ${coreState === 'listening' ? 'is-listening' : ''}`}
               title="Hablar con JARVIS"
+              aria-label="Hablar con JARVIS"
             >
-              {coreState === 'listening' ? (
-                <MicOff className="w-4 h-4" />
-              ) : (
-                <Mic className="w-4 h-4" />
-              )}
+              {coreState === 'listening' ? <MicOff size={16} /> : <Mic size={16} />}
             </button>
 
-            <input
-              type="text"
-              value={promptInput}
-              onChange={(e) => setPromptInput(e.target.value)}
-              placeholder="Ordena a JARVIS en esta PC o en tu Android..."
-              className="flex-1 titanium-input rounded-xl px-3.5 py-2 text-xs placeholder:text-titanium/60"
-            />
+            <label className="command-field">
+              <input
+                type="text"
+                value={promptInput}
+                onChange={(e) => setPromptInput(e.target.value)}
+                placeholder="Ordena a JARVIS en esta PC o en tu Android…"
+                aria-label="Orden para JARVIS"
+              />
+            </label>
 
             <button
               type="submit"
               disabled={!promptInput.trim()}
-              className="w-9 h-9 rounded-xl bg-alabaster text-obsidian hover:bg-white disabled:opacity-35 flex items-center justify-center transition-opacity shrink-0"
+              className="console-button send"
               title="Enviar orden"
+              aria-label="Enviar orden"
             >
-              <SendHorizontal className="w-4 h-4" />
+              <SendHorizontal size={16} />
             </button>
           </form>
 
-          {/* Monospace Hardware Telemetry Strip */}
-          <div className="flex items-center justify-between font-mono text-[10px] text-titanium">
-            <div className="flex items-center gap-3">
-              <span className="inline-flex items-center gap-1">
-                <Cpu className="w-3 h-3 text-titanium-silver" />
-                CPU {telemetry.cpu_percent.toFixed(1)}%
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <HardDrive className="w-3 h-3 text-titanium-silver" />
-                RAM {telemetry.ram_used_gb}/{telemetry.ram_total_gb}GB
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <BatteryCharging className="w-3 h-3 text-titanium-silver" />
-                {telemetry.battery_percent}%
-              </span>
-            </div>
-
-            <div className="flex items-center gap-1.5">
-              <span
-                className={`w-1.5 h-1.5 rounded-full ${
-                  telemetry.sidecarOnline ? 'bg-alabaster' : 'bg-polestar-amber'
-                }`}
-              />
-              <span>
-                {telemetry.sidecarOnline ? 'SIDECAR PY · ACTIVO' : 'WEB SANDBOX'}
-              </span>
-            </div>
-          </div>
-        </footer>
+          <HistoryDeck
+            turns={conversationHistory}
+            factsCount={userFacts.length}
+            lastThought={lastThought}
+            recentCommands={recentCommands}
+            onClearMemory={() => {
+              clearJarvisMemory();
+              setConversationHistory([]);
+              setUserFacts([]);
+              setLastThought(null);
+              setAssistantReply('Memoria reiniciada. Empecemos una conversación limpia.');
+            }}
+          />
+        </section>
       </motion.main>
     </div>
   );
+
 };

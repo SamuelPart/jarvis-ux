@@ -20,36 +20,21 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Send
-import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Hearing
-import androidx.compose.material.icons.outlined.Hub
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.TouchApp
-import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -62,10 +47,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.jarvis.assistant.ui.JarvisViewModel
 import com.jarvis.assistant.ui.components.AcousticSphereCanvas
+import com.jarvis.assistant.ui.components.AndroidBottomNav
+import com.jarvis.assistant.ui.components.CommandComposer
+import com.jarvis.assistant.ui.components.MemoryTimeline
+import com.jarvis.assistant.ui.components.MobileTopBar
+import com.jarvis.assistant.ui.components.QuickCommandRail
+import com.jarvis.assistant.ui.components.TAB_CORE
+import com.jarvis.assistant.ui.components.TAB_ECOSYSTEM
+import com.jarvis.assistant.ui.components.TAB_MEMORY
+import com.jarvis.assistant.ui.components.TAB_MOTOR
+import com.jarvis.assistant.ui.components.jarvisBackdrop
 import com.jarvis.assistant.ui.screens.ByokControlScreen
 import com.jarvis.assistant.ui.screens.EcosystemScreen
 import com.jarvis.assistant.ui.theme.JarvisPalette
@@ -88,7 +84,7 @@ private fun JarvisRootApp(vm: JarvisViewModel = viewModel()) {
     val state by vm.uiState.collectAsState()
     val context = LocalContext.current
 
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedTab by remember { mutableIntStateOf(TAB_CORE) }
     var textCommand by remember { mutableStateOf("") }
 
     val micPermissionLauncher = rememberLauncherForActivityResult(
@@ -106,7 +102,7 @@ private fun JarvisRootApp(vm: JarvisViewModel = viewModel()) {
             ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         if (micOk) {
             vm.setAlwaysWakeEnabled(true)
-            // Ask once to exempt from aggressive battery sleep so "Jarvis" works with screen off
+            // Ask once to exempt from aggressive battery sleep so “Jarvis” works with screen off
             runCatching {
                 val pm = context.getSystemService(PowerManager::class.java)
                 if (pm != null && !pm.isIgnoringBatteryOptimizations(context.packageName)) {
@@ -140,7 +136,6 @@ private fun JarvisRootApp(vm: JarvisViewModel = viewModel()) {
         }
     }
 
-    // Resume Sentinel automatically on app launch if previously enabled by the user
     LaunchedEffect(Unit) {
         val hasMic = ContextCompat.checkSelfPermission(
             context,
@@ -150,7 +145,6 @@ private fun JarvisRootApp(vm: JarvisViewModel = viewModel()) {
             if (hasMic) {
                 com.jarvis.assistant.platform.JarvisWakeWordService.start(context)
             } else {
-                // General STT mode is enabled by default; request mic only from the foreground UI.
                 val perms = buildList {
                     add(Manifest.permission.RECORD_AUDIO)
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -174,212 +168,32 @@ private fun JarvisRootApp(vm: JarvisViewModel = viewModel()) {
         }
     }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(JarvisPalette.ObsidianBase)
+            .jarvisBackdrop()
             .statusBarsPadding()
             .navigationBarsPadding()
             .imePadding()
     ) {
-        // Precision Top Header
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 14.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(JarvisPalette.PolestarAmber)
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Text(
-                    text = "JARVIS",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = JarvisPalette.AlabasterPrimary
-                )
-            }
-
-            Text(
-                text = if (state.authenticatedEmail.isNotBlank()) "PUENTE PC · ONLINE" else "MODO LOCAL",
-                style = MaterialTheme.typography.labelSmall,
-                color = JarvisPalette.LuminousSilver,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(JarvisPalette.FrostedGlass)
-                    .border(1.dp, JarvisPalette.TitaniumHairline, RoundedCornerShape(999.dp))
-                    .padding(horizontal = 12.dp, vertical = 5.dp)
+        Column(modifier = Modifier.fillMaxSize()) {
+            MobileTopBar(
+                bridgeOnline = state.authenticatedEmail.isNotBlank() || state.isLanPaired,
+                modifier = Modifier.padding(top = 4.dp)
             )
-        }
 
-        // Spatial Glass Segmented Navigation
-        val tabs = listOf(
-            Triple("Núcleo", Icons.Outlined.GraphicEq, 0),
-            Triple("Ecosistema", Icons.Outlined.Hub, 1),
-            Triple("Motor IA", Icons.Outlined.Tune, 2)
-        )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .background(JarvisPalette.GraphiteSurface)
-                .border(1.dp, JarvisPalette.TitaniumHairline, RoundedCornerShape(18.dp))
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            tabs.forEach { (label, icon, idx) ->
-                val active = selectedTab == idx
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(if (active) JarvisPalette.FrostedGlassElevated else JarvisPalette.GraphiteSurface)
-                        .clickable { selectedTab = idx }
-                        .padding(vertical = 9.dp)
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = label,
-                        tint = if (active) JarvisPalette.AlabasterPrimary else JarvisPalette.TitaniumSecondary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (active) JarvisPalette.AlabasterPrimary else JarvisPalette.TitaniumSecondary
-                    )
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        // Screen Content
-        Box(modifier = Modifier.weight(1f)) {
-            when (selectedTab) {
-                0 -> {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 20.dp),
-                        verticalArrangement = Arrangement.SpaceBetween,
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Spacer(modifier = Modifier.height(4.dp))
-
-                        AcousticSphereCanvas(
-                            state = state.coreState,
-                            voiceRmsLevel = state.voiceRmsLevel,
-                            providerLabel = state.activeProviderLabel,
-                            latencyMs = state.latencyMs,
-                            onTapSphere = triggerVoiceWithPermission
-                        )
-
-                        // Background Jarvis control pills
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            // 1. Background Jarvis Listener (ignores everything until “Jarvis”)
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(JarvisPalette.FrostedGlass)
-                                    .border(1.dp, JarvisPalette.TitaniumHairline, RoundedCornerShape(14.dp))
-                                    .clickable { toggleWakeSentinelWithPermissions() }
-                                    .padding(horizontal = 14.dp, vertical = 9.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Hearing,
-                                        contentDescription = null,
-                                        tint = if (state.isAlwaysWakeEnabled) JarvisPalette.PolestarAmber else JarvisPalette.TitaniumSecondary,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = if (state.isAlwaysWakeEnabled) {
-                                            "En segundo plano ACTIVO — solo obedece tras “Jarvis”"
-                                        } else {
-                                            "Activar escucha en segundo plano (solo obedece tras “Jarvis”)"
-                                        },
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (state.isAlwaysWakeEnabled) JarvisPalette.AlabasterPrimary else JarvisPalette.TitaniumSecondary
-                                    )
-                                }
-                                Text(
-                                    text = if (state.isAlwaysWakeEnabled) "ON" else "ACTIVAR →",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = JarvisPalette.PolestarAmber
-                                )
-                            }
-
-                            // 2. Hands-Free Touch Control Status Pill
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(JarvisPalette.FrostedGlass)
-                                    .border(1.dp, JarvisPalette.TitaniumHairline, RoundedCornerShape(14.dp))
-                                    .clickable { vm.openHandsControlSetup() }
-                                    .padding(horizontal = 14.dp, vertical = 9.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.TouchApp,
-                                        contentDescription = null,
-                                        tint = if (state.isHandsEnabled) JarvisPalette.PolestarAmber else JarvisPalette.TitaniumSecondary,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = if (state.isHandsEnabled) {
-                                            "Control táctil autónomo ACTIVO (toques y gestos)"
-                                        } else {
-                                            "Activar Control en Pantalla (para que JARVIS toque por ti)"
-                                        },
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (state.isHandsEnabled) JarvisPalette.AlabasterPrimary else JarvisPalette.TitaniumSecondary
-                                    )
-                                }
-                                Text(
-                                    text = if (state.isHandsEnabled) "ON" else "ACTIVAR →",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = JarvisPalette.PolestarAmber
-                                )
-                            }
-                        }
-
-                        // Spatial Glass Persistent Memory & Conversation Card
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
+                when (selectedTab) {
+                    TAB_CORE -> {
                         Column(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 225.dp)
-                                .clip(RoundedCornerShape(22.dp))
-                                .background(JarvisPalette.FrostedGlass)
-                                .border(1.dp, JarvisPalette.TitaniumHairline, RoundedCornerShape(22.dp))
-                                .padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                .fillMaxSize()
+                                .padding(horizontal = 16.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -387,181 +201,181 @@ private fun JarvisRootApp(vm: JarvisViewModel = viewModel()) {
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "MEMORIA (${state.conversationTurns.size / 2} TURNOS · ${state.factsCount} RECUERDOS)",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = JarvisPalette.LuminousSilver
-                                )
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        text = state.activeProviderLabel,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = JarvisPalette.TitaniumSecondary
-                                    )
-                                    if (state.conversationTurns.isNotEmpty()) {
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Icon(
-                                            imageVector = Icons.Outlined.Refresh,
-                                            contentDescription = "Reiniciar memoria",
-                                            tint = JarvisPalette.TitaniumSecondary,
-                                            modifier = Modifier
-                                                .size(16.dp)
-                                                .clickable { vm.clearConversationMemory() }
-                                        )
-                                    }
-                                }
-                            }
-
-                            if (state.lastThought.isNotBlank()) {
-                                Text(
-                                    text = "Razonamiento: ${state.lastThought}",
-                                    style = MaterialTheme.typography.labelSmall,
+                                    text = "NÚCLEO · ${state.activeProviderLabel.uppercase()}",
+                                    style = androidx.compose.material3.MaterialTheme.typography.labelSmall,
                                     color = JarvisPalette.TitaniumSecondary,
-                                    maxLines = 1
+                                    fontSize = 8.sp,
+                                    letterSpacing = 1.4.sp
+                                )
+                                Text(
+                                    text = state.latencyMs?.let { "${it} ms" } ?: "EN ESPERA",
+                                    style = androidx.compose.material3.MaterialTheme.typography.labelSmall,
+                                    color = JarvisPalette.LuminousSilver,
+                                    fontSize = 8.sp,
+                                    letterSpacing = 1.2.sp
                                 )
                             }
 
-                            if (state.conversationTurns.isEmpty()) {
-                                Text(
-                                    text = "“${state.userTranscript}”",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = JarvisPalette.TitaniumSecondary
+                            AcousticSphereCanvas(
+                                state = state.coreState,
+                                voiceRmsLevel = state.voiceRmsLevel,
+                                providerLabel = state.activeProviderLabel,
+                                latencyMs = state.latencyMs,
+                                onTapSphere = triggerVoiceWithPermission,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                            )
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 7.dp),
+                                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                            ) {
+                                ControlPulseCard(
+                                    icon = Icons.Outlined.Hearing,
+                                    active = state.isAlwaysWakeEnabled,
+                                    title = if (state.isAlwaysWakeEnabled) "ESCUCHA EN 2º PLANO" else "ACTIVAR ESCUCHA",
+                                    detail = if (state.isAlwaysWakeEnabled) "solo obedece tras “Jarvis”" else "se activa solo tras tu permiso",
+                                    onClick = toggleWakeSentinelWithPermissions,
+                                    modifier = Modifier.weight(1f)
                                 )
-                                Spacer(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(1.dp)
-                                        .background(JarvisPalette.TitaniumHairline)
+                                ControlPulseCard(
+                                    icon = Icons.Outlined.TouchApp,
+                                    active = state.isHandsEnabled,
+                                    title = if (state.isHandsEnabled) "CONTROL TÁCTIL ON" else "CONTROL TÁCTIL",
+                                    detail = if (state.isHandsEnabled) "toques y gestos autónomos" else "configurar Accesibilidad",
+                                    onClick = vm::openHandsControlSetup,
+                                    modifier = Modifier.weight(1f)
                                 )
-                                Text(
-                                    text = state.assistantReply,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = JarvisPalette.AlabasterPrimary
-                                )
-                            } else {
-                                LazyColumn(
-                                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    items(state.conversationTurns.takeLast(10)) { turn ->
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clip(RoundedCornerShape(12.dp))
-                                                .background(
-                                                    if (turn.role == "user") JarvisPalette.FrostedGlassElevated
-                                                    else JarvisPalette.ObsidianBase.copy(alpha = 0.7f)
-                                                )
-                                                .padding(horizontal = 12.dp, vertical = 8.dp)
-                                        ) {
-                                            Text(
-                                                text = if (turn.role == "user") "TÚ" else "JARVIS",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = if (turn.role == "user") JarvisPalette.TitaniumSecondary else JarvisPalette.PolestarAmber
-                                            )
-                                            Text(
-                                                text = turn.content,
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = JarvisPalette.AlabasterPrimary
-                                            )
-                                        }
-                                    }
-                                }
                             }
 
-                            if (state.failoverNotice.isNotBlank()) {
-                                Text(
-                                    text = state.failoverNotice,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = JarvisPalette.PolestarAmber
-                                )
-                            }
+                            QuickCommandRail(
+                                commands = listOf(
+                                    "Abre YouTube en mi PC",
+                                    "Estado del sistema",
+                                    "Pon alarma en mi Android",
+                                    "Bloquea mi PC"
+                                ),
+                                onCommand = vm::submitUtterance,
+                                modifier = Modifier.padding(bottom = 4.dp)
+                            )
                         }
                     }
-                }
-
-                1 -> {
-                    EcosystemScreen(
-                        lanPcIp = state.lanPcIp,
-                        lanPin = state.lanPin,
-                        lanPcName = state.lanPcName,
-                        isLanPaired = state.isLanPaired,
-                        supabaseUrl = state.supabaseUrl,
-                        supabaseAnonKey = state.supabaseAnonKey,
-                        authenticatedEmail = state.authenticatedEmail,
-                        deviceKey = state.deviceKey,
-                        devices = state.connectedDevices,
-                        statusMessage = state.bridgeStatusMessage,
-                        onPairWifi = vm::pairWithPcWifi,
-                        onUnpairWifi = vm::unpairPcWifi,
-                        onConnectBridge = vm::connectSupabaseBridge,
-                        onApplyScannedQr = vm::applyScannedQrPayload,
-                        onSignOut = vm::signOutBridge,
-                        onSendQuickPcTest = { sample ->
-                            selectedTab = 0
-                            vm.submitUtterance(sample)
-                        }
-                    )
-                }
-
-                2 -> {
-                    ByokControlScreen(
-                        slots = state.providerSlots,
-                        onUpdateKey = vm::updateProviderSlot,
-                        onPingSlot = vm::pingProviderSlot
-                    )
+                    TAB_ECOSYSTEM -> {
+                        EcosystemScreen(
+                            lanPcIp = state.lanPcIp,
+                            lanPin = state.lanPin,
+                            lanPcName = state.lanPcName,
+                            isLanPaired = state.isLanPaired,
+                            supabaseUrl = state.supabaseUrl,
+                            supabaseAnonKey = state.supabaseAnonKey,
+                            authenticatedEmail = state.authenticatedEmail,
+                            deviceKey = state.deviceKey,
+                            devices = state.connectedDevices,
+                            statusMessage = state.bridgeStatusMessage,
+                            onPairWifi = vm::pairWithPcWifi,
+                            onUnpairWifi = vm::unpairPcWifi,
+                            onConnectBridge = vm::connectSupabaseBridge,
+                            onApplyScannedQr = vm::applyScannedQrPayload,
+                            onSignOut = vm::signOutBridge,
+                            onSendQuickPcTest = { sample ->
+                                selectedTab = TAB_CORE
+                                vm.submitUtterance(sample)
+                            }
+                        )
+                    }
+                    TAB_MOTOR -> {
+                        ByokControlScreen(
+                            slots = state.providerSlots,
+                            onUpdateKey = vm::updateProviderSlot,
+                            onPingSlot = vm::pingProviderSlot
+                        )
+                    }
+                    TAB_MEMORY -> {
+                        MemoryTimeline(
+                            turns = state.conversationTurns,
+                            factsCount = state.factsCount,
+                            lastThought = state.lastThought,
+                            onClear = vm::clearConversationMemory,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp)
+                        )
+                    }
                 }
             }
-        }
 
-        // Bottom Command Input Bar
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            OutlinedTextField(
+            CommandComposer(
                 value = textCommand,
                 onValueChange = { textCommand = it },
-                placeholder = {
-                    Text(
-                        text = "Ordena a tu Android o a tu PC...",
-                        color = JarvisPalette.TitaniumSecondary
-                    )
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = JarvisPalette.LuminousSilver,
-                    unfocusedBorderColor = JarvisPalette.TitaniumHairline,
-                    focusedTextColor = JarvisPalette.AlabasterPrimary,
-                    unfocusedTextColor = JarvisPalette.AlabasterPrimary
-                ),
-                modifier = Modifier.weight(1f)
-            )
-
-            Spacer(modifier = Modifier.width(10.dp))
-
-            IconButton(
-                onClick = {
+                listening = state.coreState.name == "LISTENING",
+                onMic = triggerVoiceWithPermission,
+                onSend = {
                     if (textCommand.isNotBlank()) {
                         vm.submitUtterance(textCommand)
                         textCommand = ""
-                    } else {
-                        triggerVoiceWithPermission()
                     }
-                },
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(JarvisPalette.AlabasterPrimary)
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.Send,
-                    contentDescription = "Enviar orden",
-                    tint = JarvisPalette.ObsidianBase
-                )
-            }
+                }
+            )
+            Spacer(modifier = Modifier.size(2.dp))
+            AndroidBottomNav(
+                selected = selectedTab,
+                onSelected = { selectedTab = it }
+            )
+        }
+    }
+}
+
+@Composable
+private fun ControlPulseCard(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    active: Boolean,
+    title: String,
+    detail: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    androidx.compose.foundation.layout.Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = modifier
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
+            .background(if (active) JarvisPalette.PolestarAmberSoft else JarvisPalette.FrostedGlass)
+            .border(1.dp, if (active) JarvisPalette.PolestarAmber.copy(alpha = 0.45f) else JarvisPalette.TitaniumHairline, androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 8.dp)
+    ) {
+        androidx.compose.foundation.layout.Box(
+            modifier = Modifier
+                .size(30.dp)
+                .clip(androidx.compose.foundation.shape.CircleShape)
+                .background(if (active) JarvisPalette.PolestarAmber else JarvisPalette.FrostedGlassElevated),
+            contentAlignment = Alignment.Center
+        ) {
+            androidx.compose.material3.Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (active) JarvisPalette.ObsidianBase else JarvisPalette.AlabasterPrimary,
+                modifier = Modifier.size(16.dp)
+            )
+        }
+        androidx.compose.foundation.layout.Column(modifier = Modifier.weight(1f)) {
+            androidx.compose.material3.Text(
+                text = title,
+                style = androidx.compose.material3.MaterialTheme.typography.labelSmall,
+                color = if (active) JarvisPalette.LuminousSilver else JarvisPalette.TitaniumSecondary,
+                fontSize = 7.5.sp,
+                letterSpacing = 0.8.sp,
+                maxLines = 1
+            )
+            androidx.compose.material3.Text(
+                text = detail,
+                style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
+                color = JarvisPalette.AlabasterPrimary,
+                fontSize = 8.5.sp,
+                lineHeight = 11.sp,
+                maxLines = 2
+            )
         }
     }
 }

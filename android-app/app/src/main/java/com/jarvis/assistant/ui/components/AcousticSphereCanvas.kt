@@ -151,7 +151,7 @@ fun AcousticSphereCanvas(
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .size(268.dp)
+                .size(248.dp)
                 .clip(CircleShape)
                 .clickable(
                     interactionSource = interactionSource,
@@ -159,7 +159,7 @@ fun AcousticSphereCanvas(
                     onClick = onTapSphere
                 )
         ) {
-            Canvas(modifier = Modifier.size(260.dp)) {
+            Canvas(modifier = Modifier.size(240.dp)) {
                 val cx = size.width / 2f
                 val cy = size.height / 2f
                 val amp = smoothAmplitude.value
