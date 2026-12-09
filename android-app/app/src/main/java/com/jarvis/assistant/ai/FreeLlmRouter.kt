@@ -1,5 +1,6 @@
 package com.jarvis.assistant.ai
 
+import com.jarvis.assistant.data.ChatTurnDto
 import com.jarvis.assistant.data.JarvisStructuredIntent
 import com.jarvis.assistant.data.LlmProviderId
 import com.jarvis.assistant.data.ProviderSlotConfig
@@ -45,27 +46,46 @@ class FreeLlmRouter {
         .writeTimeout(9, TimeUnit.SECONDS)
         .build()
 
-    private val systemPrompt = """
-        Eres JARVIS, un asistente ejecutivo de precisión conectado simultáneamente a este teléfono ANDROID y a la computadora WINDOWS 11 del usuario.
-        Dispositivo actual: ANDROID.
-        Responde SIEMPRE únicamente con un objeto JSON válido siguiendo este contrato exacto:
-        {
-          "spoken_reply": "Respuesta breve, elegante y natural en español (máx 22 palabras).",
-          "execution_scope": "LOCAL" | "REMOTE" | "NONE",
-          "target_device": "ANDROID" | "WINDOWS",
-          "command_type": "OPEN_URL" | "OPEN_APP" | "TYPE_TEXT" | "MEDIA_CONTROL" | "SET_VOLUME" | "SYSTEM_POWER" | "GET_TELEMETRY" | "SET_ALARM" | "MAKE_CALL" | "OPEN_MAPS" | "SEND_MESSAGE" | "SPEAK_TEXT",
-          "payload": {}
+    private fun buildSystemPrompt(userFacts: List<String>): String {
+        val factsSection = if (userFacts.isNotEmpty()) {
+            "MEMORIA PERSISTENTE DEL USUARIO:\n" + userFacts.mapIndexed { i, f -> "${i + 1}. $f" }.joinToString("\n")
+        } else {
+            "MEMORIA PERSISTENTE DEL USUARIO: (Guarda en memory_fact cualquier dato personal, gusto o proyecto nuevo del usuario)."
         }
-        Reglas:
-        1. Si el usuario pide algo "en mi PC", "en mi computadora", "en Windows" (ej. "abre YouTube en mi computadora", "apaga mi PC", "escribe esto en mi PC"):
-           execution_scope = "REMOTE", target_device = "WINDOWS".
-        2. Si es una acción en el propio móvil (ej. "pon alarma a las 7:30", "abre Spotify", "busca cafeterías en mapas", "llama a mamá"):
-           execution_scope = "LOCAL", target_device = "ANDROID".
-    """.trimIndent()
+
+        return """
+            Eres JARVIS, un asistente ejecutivo de inteligencia superior, cálido, analítico y con memoria continua, conectado simultáneamente a este teléfono ANDROID y a la computadora WINDOWS 11 del usuario.
+            Dispositivo actual: ANDROID.
+            $factsSection
+
+            INSTRUCCIONES DE RAZONAMIENTO Y MEMORIA:
+            - Mantén siempre el contexto de los mensajes previos. Si el usuario dice "ábrelo", "escribe eso en mi PC", "¿y tú qué recomiendas?" o hace preguntas encadenadas, usa la conversación previa para deducir exactamente a qué se refiere sin perder el hilo.
+            - Razona primero en "thought" qué necesita el usuario.
+            - En "spoken_reply" responde con naturalidad e inteligencia completa en español (hasta 80 palabras si explica o conversa; breve si ejecuta una orden).
+            - Si el usuario menciona algún dato útil para recordar en futuras sesiones, ponlo en "memory_fact", si no pon null.
+
+            Responde SIEMPRE únicamente con un objeto JSON válido siguiendo este contrato:
+            {
+              "thought": "Breve razonamiento interno conectando el historial.",
+              "spoken_reply": "Respuesta hablada clara y natural en español.",
+              "memory_fact": null,
+              "execution_scope": "LOCAL" | "REMOTE" | "NONE",
+              "target_device": "ANDROID" | "WINDOWS",
+              "command_type": "OPEN_URL" | "OPEN_APP" | "TYPE_TEXT" | "MEDIA_CONTROL" | "SET_VOLUME" | "SYSTEM_POWER" | "GET_TELEMETRY" | "SET_ALARM" | "MAKE_CALL" | "OPEN_MAPS" | "SEND_MESSAGE" | "SPEAK_TEXT",
+              "payload": {}
+            }
+            Reglas:
+            1. Charla, dudas, análisis o seguimiento sin ejecutar apps: execution_scope = "NONE", command_type = "SPEAK_TEXT".
+            2. Si pide algo "en mi PC", "en mi computadora", "en Windows": execution_scope = "REMOTE", target_device = "WINDOWS".
+            3. Si es una acción en este móvil (alarmas, abrir apps, mapas, llamadas): execution_scope = "LOCAL", target_device = "ANDROID".
+        """.trimIndent()
+    }
 
     suspend fun routePrompt(
         userUtterance: String,
-        slots: List<ProviderSlotConfig>
+        slots: List<ProviderSlotConfig>,
+        history: List<ChatTurnDto> = emptyList(),
+        userFacts: List<String> = emptyList()
     ): RouterDecision = withContext(Dispatchers.IO) {
         val activeSlots = slots.filter { it.enabled && it.apiKey.trim().length > 8 }
         val failoverNotes = mutableListOf<String>()
@@ -74,7 +94,7 @@ class FreeLlmRouter {
             try {
                 var parsedIntent: JarvisStructuredIntent? = null
                 val elapsed = measureTimeMillis {
-                    parsedIntent = callProvider(slot, userUtterance)
+                    parsedIntent = callProvider(slot, userUtterance, history, userFacts)
                 }
                 val resolved = parsedIntent
                 if (resolved != null) {
@@ -163,13 +183,15 @@ class FreeLlmRouter {
 
     private fun callProvider(
         slot: ProviderSlotConfig,
-        userPrompt: String
+        userPrompt: String,
+        history: List<ChatTurnDto> = emptyList(),
+        userFacts: List<String> = emptyList()
     ): JarvisStructuredIntent {
         val candidates = (listOf(slot.provider.defaultModel) + modelFallbacks[slot.provider].orEmpty()).distinct()
         var lastException: Exception? = null
         for (modelName in candidates) {
             try {
-                return callProviderWithModel(slot, modelName, userPrompt)
+                return callProviderWithModel(slot, modelName, userPrompt, history, userFacts)
             } catch (e: Exception) {
                 lastException = e
                 val msg = e.message.orEmpty()
@@ -179,7 +201,7 @@ class FreeLlmRouter {
         }
         val liveModel = discoverLiveModel(slot)
         if (!liveModel.isNullOrBlank() && liveModel !in candidates) {
-            return callProviderWithModel(slot, liveModel, userPrompt)
+            return callProviderWithModel(slot, liveModel, userPrompt, history, userFacts)
         }
         throw lastException ?: IOException("HTTP 404")
     }
@@ -187,9 +209,13 @@ class FreeLlmRouter {
     private fun callProviderWithModel(
         slot: ProviderSlotConfig,
         modelName: String,
-        userPrompt: String
+        userPrompt: String,
+        history: List<ChatTurnDto>,
+        userFacts: List<String>
     ): JarvisStructuredIntent {
         val mediaType = "application/json; charset=utf-8".toMediaType()
+        val sysPrompt = buildSystemPrompt(userFacts)
+        val recentTurns = history.takeLast(14)
 
         if (slot.provider == LlmProviderId.GEMINI) {
             val url =
@@ -197,10 +223,25 @@ class FreeLlmRouter {
             val payload = buildJsonObject {
                 putJsonObject("systemInstruction") {
                     put("parts", buildJsonArray {
-                        addJsonObject { put("text", systemPrompt) }
+                        addJsonObject { put("text", sysPrompt) }
                     })
                 }
                 put("contents", buildJsonArray {
+                    recentTurns.forEach { turn ->
+                        addJsonObject {
+                            put("role", if (turn.role == "assistant") "model" else "user")
+                            put("parts", buildJsonArray {
+                                addJsonObject {
+                                    put(
+                                        "text",
+                                        if (turn.role == "assistant") {
+                                            """{"spoken_reply": ${JsonPrimitive(turn.content)}, "execution_scope": "NONE", "target_device": "ANDROID", "command_type": "SPEAK_TEXT", "payload": {}}"""
+                                        } else turn.content
+                                    )
+                                }
+                            })
+                        }
+                    }
                     addJsonObject {
                         put("role", "user")
                         put("parts", buildJsonArray {
@@ -209,7 +250,7 @@ class FreeLlmRouter {
                     }
                 })
                 putJsonObject("generationConfig") {
-                    put("temperature", 0.15)
+                    put("temperature", 0.35)
                     put("responseMimeType", "application/json")
                 }
             }
@@ -239,11 +280,22 @@ class FreeLlmRouter {
         // OpenAI-compatible providers (Groq, Cerebras, OpenRouter, Mistral)
         val bodyObj = buildJsonObject {
             put("model", modelName)
-            put("temperature", 0.15)
+            put("temperature", 0.35)
             put("messages", buildJsonArray {
                 addJsonObject {
                     put("role", "system")
-                    put("content", systemPrompt)
+                    put("content", sysPrompt)
+                }
+                recentTurns.forEach { turn ->
+                    addJsonObject {
+                        put("role", turn.role)
+                        put(
+                            "content",
+                            if (turn.role == "assistant") {
+                                """{"spoken_reply": ${JsonPrimitive(turn.content)}, "execution_scope": "NONE", "target_device": "ANDROID", "command_type": "SPEAK_TEXT", "payload": {}}"""
+                            } else turn.content
+                        )
+                    }
                 }
                 addJsonObject {
                     put("role", "user")
@@ -284,14 +336,23 @@ class FreeLlmRouter {
     }
 
     private fun extractStructuredJson(raw: String): JarvisStructuredIntent {
-        val start = raw.indexOf('{')
-        val end = raw.lastIndexOf('}')
+        val trimmed = raw.trim()
+        val start = trimmed.indexOf('{')
+        val end = trimmed.lastIndexOf('}')
         if (start == -1 || end <= start) {
+            if (trimmed.isNotEmpty() && !trimmed.startsWith("<")) {
+                return JarvisStructuredIntent(
+                    spokenReply = trimmed.replace("```json", "").replace("```", "").trim(),
+                    executionScope = "NONE",
+                    targetDevice = "ANDROID",
+                    commandType = "SPEAK_TEXT"
+                )
+            }
             throw IOException("Malformed JSON payload")
         }
         return json.decodeFromString(
             JarvisStructuredIntent.serializer(),
-            raw.substring(start, end + 1)
+            trimmed.substring(start, end + 1)
         )
     }
 

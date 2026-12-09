@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   BatteryCharging,
+  Brain,
   Command,
   Cpu,
   HardDrive,
@@ -9,6 +10,7 @@ import {
   Mic,
   MicOff,
   Minus,
+  RotateCcw,
   SendHorizontal,
   SlidersHorizontal,
   Volume2,
@@ -18,11 +20,19 @@ import { ByokSettingsPanel } from './components/ByokSettingsPanel';
 import { EcosystemPanel } from './components/EcosystemPanel';
 import {
   ConnectedDeviceRecord,
+  ConversationTurn,
   DeviceCommandRecord,
   JarvisCoreState,
   ProviderConfig,
   SystemTelemetry,
 } from './types/jarvis';
+import {
+  appendUserFact,
+  clearJarvisMemory,
+  loadConversationHistory,
+  loadUserFacts,
+  saveConversationHistory,
+} from './services/memoryStore';
 import {
   DEFAULT_PROVIDERS,
   loadProvidersEncrypted,
@@ -73,6 +83,12 @@ export const App: React.FC = () => {
   >('ANDROID_TO_WINDOWS');
 
   const [providers, setProviders] = useState<ProviderConfig[]>(DEFAULT_PROVIDERS);
+  const [conversationHistory, setConversationHistory] = useState<ConversationTurn[]>(() =>
+    loadConversationHistory()
+  );
+  const [userFacts, setUserFacts] = useState<string[]>(() => loadUserFacts());
+  const [lastThought, setLastThought] = useState<string | null>(null);
+  const historyEndRef = useRef<HTMLDivElement | null>(null);
   const [telemetry, setTelemetry] = useState<SystemTelemetry>({
     hostname: 'WINDOWS-11-STUDIO',
     os: 'Windows 11',
@@ -262,9 +278,22 @@ export const App: React.FC = () => {
       setTranscript(clean);
       setCoreState('thinking');
 
-      const routed = await routeJarvisPrompt(clean, providers, 'WINDOWS');
+      const routed = await routeJarvisPrompt(
+        clean,
+        providers,
+        'WINDOWS',
+        conversationHistory,
+        userFacts
+      );
       setActiveProviderLabel(routed.providerLabel);
       setLatencyMs(routed.latencyMs);
+      setLastThought(routed.intent.thought ?? null);
+
+      if (routed.intent.memory_fact) {
+        const updatedFacts = appendUserFact(routed.intent.memory_fact);
+        setUserFacts(updatedFacts);
+      }
+
       if (routed.failoverTrail.length > 0) {
         const hopped = routed.failoverTrail.map((f) => f.provider.toUpperCase()).join(' → ');
         setFailoverNotice(`ROTACIÓN AUTOMÁTICA: ${hopped} → ${routed.providerLabel.toUpperCase()}`);
@@ -274,14 +303,17 @@ export const App: React.FC = () => {
 
       const { intent } = routed;
       let finalSpoken = intent.spoken_reply;
+      let actionBadge: string | undefined;
 
       if (intent.execution_scope === 'LOCAL') {
         const localExec = await executeLocalWindowsCommand(
           intent.command_type,
           intent.payload
         );
+        actionBadge = intent.command_type;
         finalSpoken = intent.spoken_reply || localExec.responseText;
       } else if (intent.execution_scope === 'REMOTE' && intent.target_device === 'ANDROID') {
+        actionBadge = `ANDROID · ${intent.command_type}`;
         setRemoteDirection('WINDOWS_TO_ANDROID');
         setCoreState('remote_sync');
 
@@ -301,15 +333,36 @@ export const App: React.FC = () => {
         }
       }
 
+      const nowIso = new Date().toISOString();
+      const updatedTurns: ConversationTurn[] = [
+        ...conversationHistory,
+        { id: `u-${Date.now()}`, role: 'user' as const, content: clean, timestamp: nowIso },
+        {
+          id: `a-${Date.now() + 1}`,
+          role: 'assistant' as const,
+          content: finalSpoken,
+          timestamp: nowIso,
+          provider: routed.providerLabel,
+          actionBadge,
+        },
+      ].slice(-40);
+
+      setConversationHistory(updatedTurns);
+      saveConversationHistory(updatedTurns);
+
       setAssistantReply(finalSpoken);
       setCoreState('speaking');
+      setTimeout(() => {
+        historyEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+      }, 60);
+
       await speakWithEdgeTts(
         finalSpoken,
         (lvl) => setAudioLevel(lvl),
         () => setCoreState('idle')
       );
     },
-    [providers, userId]
+    [providers, userId, conversationHistory, userFacts]
   );
 
   const toggleVoiceCapture = async () => {
@@ -530,23 +583,81 @@ export const App: React.FC = () => {
                   onTriggerVoice={() => void toggleVoiceCapture()}
                 />
 
-                {/* Editorial Transcript & Response Glass Card */}
-                <div className="spatial-card rounded-2xl p-4 space-y-2.5 my-1">
-                  <div className="flex items-center justify-between">
-                    <span className="font-mono text-[10px] uppercase tracking-wider text-titanium">
-                      Entrada · Usuario
-                    </span>
-                    <span className="font-mono text-[10px] text-titanium-silver">
-                      {activeProviderLabel}
-                    </span>
+                {/* Editorial Persistent Conversation & Reasoning Card */}
+                <div className="spatial-card rounded-2xl p-3.5 space-y-2 my-1 flex flex-col max-h-[235px]">
+                  <div className="flex items-center justify-between shrink-0">
+                    <div className="flex items-center gap-1.5">
+                      <Brain className="w-3.5 h-3.5 text-polestar-amber" />
+                      <span className="font-mono text-[10px] uppercase tracking-wider text-alabaster">
+                        Memoria Continua ({Math.floor(conversationHistory.length / 2)} turnos · {userFacts.length} recuerdos)
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-[10px] text-titanium-silver">
+                        {activeProviderLabel}
+                      </span>
+                      {conversationHistory.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            clearJarvisMemory();
+                            setConversationHistory([]);
+                            setUserFacts([]);
+                            setLastThought(null);
+                            setAssistantReply('Memoria reiniciada. Empecemos una conversación limpia.');
+                          }}
+                          title="Limpiar memoria de conversación"
+                          className="text-titanium hover:text-alabaster transition-colors"
+                        >
+                          <RotateCcw className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  <p className="text-xs text-titanium-silver leading-relaxed select-text">
-                    “{transcript}”
-                  </p>
-                  <div className="h-[1px] bg-white/[0.07]" />
-                  <p className="text-sm font-medium text-alabaster leading-relaxed select-text">
-                    {assistantReply}
-                  </p>
+
+                  {lastThought && (
+                    <p className="font-mono text-[10px] text-titanium truncate shrink-0">
+                      Razonamiento: {lastThought}
+                    </p>
+                  )}
+
+                  <div className="flex-1 overflow-y-auto space-y-2 pr-1 select-text">
+                    {conversationHistory.length === 0 ? (
+                      <>
+                        <p className="text-xs text-titanium-silver leading-relaxed">
+                          “{transcript}”
+                        </p>
+                        <div className="h-[1px] bg-white/[0.07]" />
+                        <p className="text-sm font-medium text-alabaster leading-relaxed">
+                          {assistantReply}
+                        </p>
+                      </>
+                    ) : (
+                      conversationHistory.slice(-12).map((turn) => (
+                        <div
+                          key={turn.id}
+                          className={`rounded-xl px-3 py-2 text-xs leading-relaxed ${
+                            turn.role === 'user'
+                              ? 'bg-white/[0.03] text-titanium-silver ml-6 border border-white/[0.06]'
+                              : 'bg-obsidian/70 text-alabaster mr-3 border border-white/10'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between mb-0.5">
+                            <span className="font-mono text-[9px] uppercase tracking-wider text-titanium">
+                              {turn.role === 'user' ? 'Tú' : 'JARVIS'}
+                            </span>
+                            {turn.actionBadge && (
+                              <span className="font-mono text-[9px] text-polestar-amber">
+                                {turn.actionBadge}
+                              </span>
+                            )}
+                          </div>
+                          <p>{turn.content}</p>
+                        </div>
+                      ))
+                    )}
+                    <div ref={historyEndRef} />
+                  </div>
                 </div>
 
                 {/* Quick Tactile Command Chips */}

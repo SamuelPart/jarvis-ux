@@ -42,8 +42,19 @@ export interface ProviderConfig {
   lastError?: string;
 }
 
+export interface ConversationTurn {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  timestamp: string;
+  provider?: string;
+  actionBadge?: string;
+}
+
 export interface JarvisStructuredIntent {
+  thought?: string;
   spoken_reply: string;
+  memory_fact?: string | null;
   execution_scope: 'LOCAL' | 'REMOTE' | 'NONE';
   target_device: DevicePlatform;
   command_type: JarvisCommandType;

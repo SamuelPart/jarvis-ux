@@ -60,9 +60,19 @@ data class ProviderSlotConfig(
 )
 
 @Serializable
+data class ChatTurnDto(
+    val role: String, // "user" | "assistant"
+    val content: String
+)
+
+@Serializable
 data class JarvisStructuredIntent(
+    @SerialName("thought")
+    val thought: String? = null,
     @SerialName("spoken_reply")
     val spokenReply: String = "Orden procesada.",
+    @SerialName("memory_fact")
+    val memoryFact: String? = null,
     @SerialName("execution_scope")
     val executionScope: String = "NONE", // LOCAL | REMOTE | NONE
     @SerialName("target_device")

@@ -77,4 +77,30 @@ class SecureKeyVault(context: Context) {
             prefs.edit().putString("jarvis_android_device_key", generated).apply()
             return generated
         }
+
+    fun loadConversationHistory(json: kotlinx.serialization.json.Json): List<ChatTurnDto> {
+        val raw = prefs.getString("jarvis_chat_history_v1", null) ?: return emptyList()
+        return runCatching { json.decodeFromString<List<ChatTurnDto>>(raw) }.getOrDefault(emptyList())
+    }
+
+    fun saveConversationHistory(json: kotlinx.serialization.json.Json, turns: List<ChatTurnDto>) {
+        val trimmed = turns.takeLast(36)
+        val encoded = json.encodeToString(kotlinx.serialization.builtins.ListSerializer(ChatTurnDto.serializer()), trimmed)
+        prefs.edit().putString("jarvis_chat_history_v1", encoded).apply()
+    }
+
+    fun loadUserFacts(json: kotlinx.serialization.json.Json): List<String> {
+        val raw = prefs.getString("jarvis_user_facts_v1", null) ?: return emptyList()
+        return runCatching { json.decodeFromString<List<String>>(raw) }.getOrDefault(emptyList())
+    }
+
+    fun appendUserFact(json: kotlinx.serialization.json.Json, fact: String?): List<String> {
+        val current = loadUserFacts(json)
+        val clean = fact?.trim().orEmpty()
+        if (clean.length < 4 || current.any { it.equals(clean, ignoreCase = true) }) return current
+        val next = (current + clean).takeLast(30)
+        val encoded = json.encodeToString(kotlinx.serialization.builtins.ListSerializer(kotlinx.serialization.serializer<String>()), next)
+        prefs.edit().putString("jarvis_user_facts_v1", encoded).apply()
+        return next
+    }
 }

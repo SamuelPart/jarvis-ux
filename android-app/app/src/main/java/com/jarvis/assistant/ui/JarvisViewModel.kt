@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.jarvis.assistant.ai.FreeLlmRouter
+import com.jarvis.assistant.data.ChatTurnDto
 import com.jarvis.assistant.data.ConnectedDeviceDto
 import com.jarvis.assistant.data.JarvisCoreState
 import com.jarvis.assistant.data.LlmProviderId
@@ -18,6 +19,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
 
 data class JarvisUiState(
     val coreState: JarvisCoreState = JarvisCoreState.IDLE,
@@ -39,6 +41,9 @@ data class JarvisUiState(
 class JarvisViewModel(application: Application) : AndroidViewModel(application) {
 
     private val vault = SecureKeyVault(application)
+    private val storageJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private var chatHistory: List<ChatTurnDto> = vault.loadConversationHistory(storageJson)
+    private var userFacts: List<String> = vault.loadUserFacts(storageJson)
     private val llmRouter = FreeLlmRouter()
     private val supabaseRepo = SupabaseRealtimeRepository(vault)
     private val actionExecutor = AndroidActionExecutor(application)
@@ -105,8 +110,17 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                 )
             }
 
-            val decision = llmRouter.routePrompt(text, _uiState.value.providerSlots)
+            val decision = llmRouter.routePrompt(
+                userUtterance = text,
+                slots = _uiState.value.providerSlots,
+                history = chatHistory,
+                userFacts = userFacts
+            )
             val intent = decision.intent
+
+            if (!intent.memoryFact.isNullOrBlank()) {
+                userFacts = vault.appendUserFact(storageJson, intent.memoryFact)
+            }
 
             _uiState.update {
                 it.copy(
@@ -118,6 +132,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                 )
             }
 
+            val finalSpoken: String
             if (intent.executionScope == "REMOTE" && intent.targetDevice == "WINDOWS") {
                 _uiState.update { it.copy(coreState = JarvisCoreState.REMOTE_SYNC) }
                 val remoteRes = supabaseRepo.dispatchCommandToWindows(
@@ -127,23 +142,30 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                     latencyMs = decision.latencyMs
                 )
 
-                val reply = remoteRes.fold(
+                finalSpoken = remoteRes.fold(
                     onSuccess = { intent.spokenReply },
                     onFailure = { err -> "${intent.spokenReply} (${err.message})" }
                 )
 
-                _uiState.update { it.copy(assistantReply = reply) }
+                _uiState.update { it.copy(assistantReply = finalSpoken) }
                 delay(550)
-                voiceEngine.speak(reply)
+                voiceEngine.speak(finalSpoken)
             } else if (intent.executionScope == "LOCAL") {
                 val localStatus = actionExecutor.executeLocalAction(intent.commandType, intent.payload)
-                val spoken = intent.spokenReply.ifBlank { localStatus }
-                _uiState.update { it.copy(assistantReply = spoken) }
-                voiceEngine.speak(spoken)
+                finalSpoken = intent.spokenReply.ifBlank { localStatus }
+                _uiState.update { it.copy(assistantReply = finalSpoken) }
+                voiceEngine.speak(finalSpoken)
             } else {
-                _uiState.update { it.copy(assistantReply = intent.spokenReply) }
-                voiceEngine.speak(intent.spokenReply)
+                finalSpoken = intent.spokenReply
+                _uiState.update { it.copy(assistantReply = finalSpoken) }
+                voiceEngine.speak(finalSpoken)
             }
+
+            chatHistory = (chatHistory + listOf(
+                ChatTurnDto(role = "user", content = text),
+                ChatTurnDto(role = "assistant", content = finalSpoken)
+            )).takeLast(36)
+            vault.saveConversationHistory(storageJson, chatHistory)
         }
     }
 

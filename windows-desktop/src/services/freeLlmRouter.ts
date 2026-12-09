@@ -4,6 +4,7 @@
  */
 
 import {
+  ConversationTurn,
   DevicePlatform,
   JarvisStructuredIntent,
   LlmProviderId,
@@ -11,39 +12,55 @@ import {
   RouterCompletionResult,
 } from '../types/jarvis';
 
-const REQUEST_TIMEOUT_MS = 11000;
+const REQUEST_TIMEOUT_MS = 16000;
 
-function buildSystemPrompt(currentPlatform: DevicePlatform): string {
-  return `Eres JARVIS, un asistente ejecutivo de ingeniería de precisión conectado simultáneamente a un teléfono ANDROID y una estación WINDOWS 11.
+function buildSystemPrompt(
+  currentPlatform: DevicePlatform,
+  userFacts: string[] = []
+): string {
+  const factsBlock =
+    userFacts.length > 0
+      ? `\nMEMORIA PERSISTENTE DEL USUARIO (recuerda y aplica siempre estos datos):\n${userFacts
+          .map((f, idx) => `${idx + 1}. ${f}`)
+          .join('\n')}\n`
+      : '\nMEMORIA PERSISTENTE DEL USUARIO: (Aún sin datos guardados; si el usuario menciona su nombre, gustos, proyectos o preferencias, guárdalo en "memory_fact").\n';
+
+  return `Eres JARVIS, un asistente ejecutivo de inteligencia superior, cálido, perspicaz y con memoria continua, conectado simultáneamente al teléfono ANDROID y a la computadora WINDOWS 11 del usuario.
 Dispositivo actual desde donde habla el usuario: ${currentPlatform}.
+${factsBlock}
+INSTRUCCIONES DE RAZONAMIENTO Y MEMORIA CONTINUA:
+- Mantén el hilo completo de la conversación anterior. Si el usuario dice "ábrelo", "escribe eso", "¿y qué opinas?", "busca ese tema en YouTube" o hace preguntas de seguimiento, usa los mensajes previos para entender exactamente a qué se refiere sin perderte jamás.
+- Primero razona paso a paso en el campo interno "thought" qué quiso decir el usuario considerando el historial, si requiere ejecutar una acción real en el sistema o si es una conversación/consulta intelectual.
+- En "spoken_reply" responde con naturalidad, inteligencia y profundidad adecuada (sin respuestas robóticas ni cortadas; puedes explayarte hasta 80 palabras cuando te pidan explicaciones, ideas, código o conversación, o ser conciso al confirmar una orden).
+- Si el usuario te revela un dato útil para recordar en el futuro (su nombre, profesión, proyecto actual, gustos, recordatorios), escríbelo en una frase corta dentro de "memory_fact"; de lo contrario pon null.
 
-Responde SIEMPRE con un objeto JSON válido sin bloques markdown adicionales, siguiendo exactamente este esquema:
+Responde SIEMPRE únicamente con un objeto JSON válido siguiendo exactamente este esquema:
 {
-  "spoken_reply": "Respuesta breve, serena y natural en español (máximo 22 palabras).",
+  "thought": "Breve razonamiento interno conectando el historial con lo que pide ahora.",
+  "spoken_reply": "Tu respuesta hablada clara, inteligente y coherente en español.",
+  "memory_fact": null,
   "execution_scope": "LOCAL" | "REMOTE" | "NONE",
   "target_device": "WINDOWS" | "ANDROID",
   "command_type": "OPEN_URL" | "OPEN_APP" | "TYPE_TEXT" | "MEDIA_CONTROL" | "SET_VOLUME" | "SYSTEM_POWER" | "GET_TELEMETRY" | "SET_ALARM" | "MAKE_CALL" | "OPEN_MAPS" | "SEND_MESSAGE" | "SPEAK_TEXT",
   "payload": {}
 }
 
-Reglas de enrutamiento:
-1. Si el usuario menciona explícitamente "en mi PC", "en mi computadora", "en Windows", "en el escritorio":
-   - target_device = "WINDOWS"
-   - execution_scope = "${currentPlatform === 'WINDOWS' ? 'LOCAL' : 'REMOTE'}"
-2. Si el usuario menciona "en mi celular", "en mi teléfono", "en Android", "pon una alarma", "llama a":
-   - target_device = "ANDROID"
-   - execution_scope = "${currentPlatform === 'ANDROID' ? 'LOCAL' : 'REMOTE'}"
-3. Ejemplos de payload según command_type:
-   - OPEN_URL: {"url": "https://youtube.com"}
-   - OPEN_APP: {"app_name": "chrome"}
-   - TYPE_TEXT: {"text": "texto dictado"}
+Reglas de acción en dispositivos:
+1. Si es charla, preguntas, análisis, consejos o seguimiento conversacional sin abrir nada: execution_scope = "NONE", command_type = "SPEAK_TEXT".
+2. Si pide abrir una web, buscar en Google/YouTube ("busca X en YouTube" -> OPEN_URL con "https://www.youtube.com/results?search_query=...", "busca X en Google" -> "https://www.google.com/search?q=..."), abrir una app, escribir texto, subir volumen o apagar/bloquear:
+   - Si pide hacerlo en la PC / computadora (o está en WINDOWS y no especifica otro dispositivo): target_device = "WINDOWS", execution_scope = "${currentPlatform === 'WINDOWS' ? 'LOCAL' : 'REMOTE'}".
+   - Si pide hacerlo en el celular / Android (alarmas, llamadas, mapas): target_device = "ANDROID", execution_scope = "${currentPlatform === 'ANDROID' ? 'LOCAL' : 'REMOTE'}".
+3. Payloads válidos:
+   - OPEN_URL: {"url": "https://..."}
+   - OPEN_APP: {"app_name": "chrome" | "spotify" | "vscode" | "notepad" | "calculadora" | "explorer" | "edge" | "discord"}
+   - TYPE_TEXT: {"text": "texto exacto a escribir en el teclado"}
    - MEDIA_CONTROL: {"action": "play_pause" | "next" | "previous" | "mute"}
    - SET_VOLUME: {"level": 65}
    - SYSTEM_POWER: {"action": "lock" | "shutdown" | "restart" | "cancel", "confirmed": true}
    - GET_TELEMETRY: {}
-   - SET_ALARM: {"hour": 7, "minute": 30, "label": "Revisión"}
-   - OPEN_MAPS: {"query": "cafeterías cercanas"}
-   - SPEAK_TEXT: {"text": "respuesta conversacional"}`;
+   - SET_ALARM: {"hour": 7, "minute": 30, "label": "JARVIS"}
+   - OPEN_MAPS: {"query": "lugar"}
+   - SPEAK_TEXT: {}`;
 }
 
 function extractJsonObject(raw: string): JarvisStructuredIntent {
@@ -51,15 +68,30 @@ function extractJsonObject(raw: string): JarvisStructuredIntent {
   const start = trimmed.indexOf('{');
   const end = trimmed.lastIndexOf('}');
   if (start === -1 || end === -1 || end <= start) {
+    // Graceful conversational recovery if a free model replies in plain Spanish text instead of JSON
+    if (trimmed.length > 0 && !trimmed.startsWith('<')) {
+      return {
+        spoken_reply: trimmed.replace(/```json|```/g, '').trim(),
+        execution_scope: 'NONE',
+        target_device: 'WINDOWS',
+        command_type: 'SPEAK_TEXT',
+        payload: {},
+      };
+    }
     throw new Error('Respuesta sin JSON válido');
   }
 
   const parsed = JSON.parse(trimmed.slice(start, end + 1)) as Partial<JarvisStructuredIntent>;
   return {
+    thought: typeof parsed.thought === 'string' ? parsed.thought : undefined,
     spoken_reply:
       typeof parsed.spoken_reply === 'string' && parsed.spoken_reply.trim()
         ? parsed.spoken_reply.trim()
-        : 'Orden procesada.',
+        : 'Entendido, aquí estoy contigo.',
+    memory_fact:
+      typeof parsed.memory_fact === 'string' && parsed.memory_fact.trim()
+        ? parsed.memory_fact.trim()
+        : null,
     execution_scope:
       parsed.execution_scope === 'LOCAL' ||
       parsed.execution_scope === 'REMOTE' ||
@@ -261,32 +293,55 @@ async function callSingleProviderWithModel(
   provider: ProviderConfig,
   modelName: string,
   userPrompt: string,
-  currentPlatform: DevicePlatform
+  currentPlatform: DevicePlatform,
+  history: ConversationTurn[] = [],
+  userFacts: string[] = []
 ): Promise<{ intent: JarvisStructuredIntent; latencyMs: number; modelUsed: string }> {
   const started = performance.now();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+
+  const recentHistory = history.slice(-16);
 
   try {
     if (provider.id === 'gemini') {
       const url = `${provider.endpoint}/${modelName}:generateContent?key=${encodeURIComponent(
         provider.apiKey.trim()
       )}`;
+      const geminiContents = [
+        ...recentHistory.map((turn) => ({
+          role: turn.role === 'assistant' ? 'model' : 'user',
+          parts: [
+            {
+              text:
+                turn.role === 'assistant'
+                  ? JSON.stringify({
+                      spoken_reply: turn.content,
+                      execution_scope: 'NONE',
+                      target_device: currentPlatform,
+                      command_type: 'SPEAK_TEXT',
+                      payload: {},
+                    })
+                  : turn.content,
+            },
+          ],
+        })),
+        {
+          role: 'user',
+          parts: [{ text: userPrompt }],
+        },
+      ];
+
       const data = await postJsonViaLocalSidecarOrBrowser(
         url,
         { 'Content-Type': 'application/json' },
         {
           systemInstruction: {
-            parts: [{ text: buildSystemPrompt(currentPlatform) }],
+            parts: [{ text: buildSystemPrompt(currentPlatform, userFacts) }],
           },
-          contents: [
-            {
-              role: 'user',
-              parts: [{ text: userPrompt }],
-            },
-          ],
+          contents: geminiContents,
           generationConfig: {
-            temperature: 0.15,
+            temperature: 0.35,
             responseMimeType: 'application/json',
           },
         },
@@ -314,13 +369,28 @@ async function callSingleProviderWithModel(
       headers['X-Title'] = 'JARVIS Spatial Ecosystem';
     }
 
+    const openAiMessages = [
+      { role: 'system', content: buildSystemPrompt(currentPlatform, userFacts) },
+      ...recentHistory.map((turn) => ({
+        role: turn.role,
+        content:
+          turn.role === 'assistant'
+            ? JSON.stringify({
+                spoken_reply: turn.content,
+                execution_scope: 'NONE',
+                target_device: currentPlatform,
+                command_type: 'SPEAK_TEXT',
+                payload: {},
+              })
+            : turn.content,
+      })),
+      { role: 'user', content: userPrompt },
+    ];
+
     const body: Record<string, unknown> = {
       model: modelName,
-      temperature: 0.15,
-      messages: [
-        { role: 'system', content: buildSystemPrompt(currentPlatform) },
-        { role: 'user', content: userPrompt },
-      ],
+      temperature: 0.35,
+      messages: openAiMessages,
     };
 
     if (provider.id === 'groq' || provider.id === 'mistral') {
@@ -351,7 +421,9 @@ async function callSingleProviderWithModel(
 async function callSingleProvider(
   provider: ProviderConfig,
   userPrompt: string,
-  currentPlatform: DevicePlatform
+  currentPlatform: DevicePlatform,
+  history: ConversationTurn[] = [],
+  userFacts: string[] = []
 ): Promise<{ intent: JarvisStructuredIntent; latencyMs: number; modelUsed: string }> {
   const mismatch = detectKeyProviderMismatch(provider.id, provider.apiKey);
   if (mismatch) {
@@ -365,12 +437,19 @@ async function callSingleProvider(
   let lastError: unknown = null;
   for (const model of candidateModels) {
     try {
-      return await callSingleProviderWithModel(provider, model, userPrompt, currentPlatform);
+      return await callSingleProviderWithModel(
+        provider,
+        model,
+        userPrompt,
+        currentPlatform,
+        history,
+        userFacts
+      );
     } catch (err) {
       lastError = err;
       const msg = err instanceof Error ? err.message : '';
       // Retry next model in same provider when model slug returns 404 or 400
-    if (msg.includes('404') || msg.includes('400')) {
+      if (msg.includes('404') || msg.includes('400')) {
         continue;
       }
       throw err;
@@ -384,7 +463,9 @@ async function callSingleProvider(
       provider,
       discoveredModel,
       userPrompt,
-      currentPlatform
+      currentPlatform,
+      history,
+      userFacts
     );
   }
 
@@ -533,7 +614,9 @@ export function buildDeterministicLocalIntent(
 export async function routeJarvisPrompt(
   userPrompt: string,
   providers: ProviderConfig[],
-  currentPlatform: DevicePlatform = 'WINDOWS'
+  currentPlatform: DevicePlatform = 'WINDOWS',
+  history: ConversationTurn[] = [],
+  userFacts: string[] = []
 ): Promise<RouterCompletionResult> {
   const activeProviders = providers.filter(
     (p) => p.enabled && p.apiKey.trim().length > 8
@@ -546,7 +629,9 @@ export async function routeJarvisPrompt(
       const { intent, latencyMs, modelUsed } = await callSingleProvider(
         provider,
         userPrompt,
-        currentPlatform
+        currentPlatform,
+        history,
+        userFacts
       );
       return {
         intent,
