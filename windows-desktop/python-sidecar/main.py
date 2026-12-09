@@ -345,18 +345,39 @@ def _win32_mouse_click(x: float, y: float, double_click: bool = False, right_cli
 
 
 def _win32_mouse_scroll(direction: str) -> str:
-    """Scrolls active Windows window smoothly using mouse wheel events."""
+    """
+    Scrolls/swipes the active Windows window using mouse-wheel events.
+    Supports both literal touch gestures (`swipe_up`, `swipe_down`) and content semantics
+    (`scroll_up`, `scroll_down`) so Android and Windows behave consistently.
+    """
     if sys.platform != "win32":
         return f"Scroll ({direction}) simulado."
 
     MOUSEEVENTF_WHEEL = 0x0800
     MOUSEEVENTF_HWHEEL = 0x01000
-    d = direction.lower().strip()
-    if any(w in d for w in ("up", "arriba", "sube")):
+    d = direction.lower().strip().replace("-", "_")
+
+    def wheel(delta: int) -> None:
         for _ in range(5):
-            ctypes.windll.user32.mouse_event(MOUSEEVENTF_WHEEL, 0, 0, 120, 0)
+            ctypes.windll.user32.mouse_event(MOUSEEVENTF_WHEEL, 0, 0, delta, 0)
             time.sleep(0.025)
+
+    # Literal touch semantics: finger follows the requested direction.
+    if d in ("swipe_up", "gesture_up") or "hacia arriba" in d:
+        wheel(-120)  # Touch swipe upward scrolls content downward.
         return "Deslicé hacia arriba en tu PC."
+    if d in ("swipe_down", "gesture_down") or "hacia abajo" in d:
+        wheel(120)   # Touch swipe downward scrolls content upward.
+        return "Deslicé hacia abajo en tu PC."
+
+    # Content/page semantics.
+    if d in ("scroll_down", "down", "abajo", "baja", "siguiente", "page_down"):
+        wheel(-120)
+        return "Bajé la página en tu PC."
+    if d in ("scroll_up", "up", "arriba", "sube", "page_up"):
+        wheel(120)
+        return "Subí la página en tu PC."
+
     if any(w in d for w in ("left", "izquierda")):
         ctypes.windll.user32.mouse_event(MOUSEEVENTF_HWHEEL, 0, 0, -240, 0)
         return "Deslicé a la izquierda en tu PC."
@@ -364,10 +385,8 @@ def _win32_mouse_scroll(direction: str) -> str:
         ctypes.windll.user32.mouse_event(MOUSEEVENTF_HWHEEL, 0, 0, 240, 0)
         return "Deslicé a la derecha en tu PC."
 
-    for _ in range(5):
-        ctypes.windll.user32.mouse_event(MOUSEEVENTF_WHEEL, 0, 0, -120, 0)
-        time.sleep(0.025)
-    return "Deslicé hacia abajo en tu PC."
+    wheel(-120)
+    return "Bajé la página en tu PC."
 
 
 def _win32_read_active_screen() -> str:

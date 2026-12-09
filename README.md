@@ -153,6 +153,8 @@ Ambos dispositivos ofrecen **exactamente las mismas capacidades**, ejecutables *
 
 **Vinculación en 1 paso:** desde el panel **Ecosistema** de cualquiera de las dos apps, ingresa la IP Wi-Fi del PC + PIN de 6 dígitos (o escanea el QR). No requiere cuentas ni claves. Para uso fuera de casa, conecta ambos dispositivos a tu proyecto Supabase (misma cuenta + RLS) y el puente Realtime entrega las órdenes en segundos.
 
+- **Gestos inequívocos:** `SCREEN_SWIPE` distingue `swipe_up` / `swipe_down` (dedo siguiendo la dirección, útil en la pantalla de inicio) de `scroll_up` / `scroll_down` (mover contenido de una página). Ambos dispositivos usan la misma semántica.
+
 **Notas operativas:**
 - En Windows, el instalador crea un acceso directo **JARVIS** en el Escritorio/Menú Inicio **y en la carpeta Startup (Inicio de sesión)**, de modo que la app abre al encender el PC y el sidecar queda activo en segundo plano. El micrófono permanece inactivo hasta que tú toques el botón de hablar.
 - En Android, tras activar **Accesibilidad → JARVIS Control en Pantalla** y otorgar el permiso de micrófono, el control autónomo de pantalla está disponible para órdenes ejecutadas desde JARVIS. El micrófono nunca escucha en segundo plano ni se enciende solo; se activa únicamente al tocar la esfera acústica.

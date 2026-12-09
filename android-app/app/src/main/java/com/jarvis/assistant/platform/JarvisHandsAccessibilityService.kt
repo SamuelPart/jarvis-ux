@@ -113,35 +113,43 @@ class JarvisHandsAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * Performs smooth natural swipe gestures ("down"/"bajar" = scroll down by swiping finger up, etc.)
+     * Performs explicit touch gestures and page-scroll directions.
+     * - `swipe_up` / `hacia arriba`: literal finger gesture from bottom to top (open app drawer, etc.).
+     * - `swipe_down` / `hacia abajo`: literal finger gesture from top to bottom.
+     * - `scroll_down`: advance page/content down (Android performs the same physical stroke as swipe_up).
+     * - `scroll_up`: return content upward (Android performs the same physical stroke as swipe_down).
      */
     fun performSwipeDirection(directionRaw: String): String {
         val dm = resources.displayMetrics
         val w = dm.widthPixels.toFloat()
         val h = dm.heightPixels.toFloat()
 
-        val dir = directionRaw.lowercase().trim()
+        val dir = directionRaw.lowercase().trim().replace('-', '_')
         val (startX, startY, endX, endY, label) = when {
-            dir.contains("down") || dir.contains("abajo") || dir.contains("baja") || dir.contains("siguiente") ->
-                SwipeSpec(w * 0.5f, h * 0.74f, w * 0.5f, h * 0.24f, "Deslicé hacia abajo.")
-            dir.contains("up") || dir.contains("arriba") || dir.contains("sube") ->
-                SwipeSpec(w * 0.5f, h * 0.26f, w * 0.5f, h * 0.76f, "Deslicé hacia arriba.")
+            dir.contains("swipe_up") || dir.contains("gesture_up") || dir.contains("hacia arriba") ->
+                SwipeSpec(w * 0.5f, h * 0.78f, w * 0.5f, h * 0.24f, "Deslicé hacia arriba.")
+            dir.contains("swipe_down") || dir.contains("gesture_down") || dir.contains("hacia abajo") ->
+                SwipeSpec(w * 0.5f, h * 0.24f, w * 0.5f, h * 0.78f, "Deslicé hacia abajo.")
+            dir.contains("scroll_down") || dir == "down" || dir.contains("abajo") || dir.contains("baja") || dir.contains("siguiente") ->
+                SwipeSpec(w * 0.5f, h * 0.78f, w * 0.5f, h * 0.24f, "Bajé la página.")
+            dir.contains("scroll_up") || dir == "up" || dir.contains("arriba") || dir.contains("sube") ->
+                SwipeSpec(w * 0.5f, h * 0.24f, w * 0.5f, h * 0.78f, "Subí la página.")
             dir.contains("left") || dir.contains("izquierda") ->
                 SwipeSpec(w * 0.84f, h * 0.5f, w * 0.16f, h * 0.5f, "Deslicé a la izquierda.")
             dir.contains("right") || dir.contains("derecha") ->
                 SwipeSpec(w * 0.16f, h * 0.5f, w * 0.84f, h * 0.5f, "Deslicé a la derecha.")
             else ->
-                SwipeSpec(w * 0.5f, h * 0.74f, w * 0.5f, h * 0.24f, "Deslicé la pantalla.")
+                SwipeSpec(w * 0.5f, h * 0.78f, w * 0.5f, h * 0.24f, "Deslicé la pantalla.")
         }
 
         val path = Path().apply {
             moveTo(startX, startY)
             lineTo(endX, endY)
         }
-        val stroke = GestureDescription.StrokeDescription(path, 0L, 280L)
+        val stroke = GestureDescription.StrokeDescription(path, 0L, 420L)
         val gesture = GestureDescription.Builder().addStroke(stroke).build()
-        dispatchGesture(gesture, null, null)
-        return label
+        val accepted = dispatchGesture(gesture, null, null)
+        return if (accepted) label else "El sistema no aceptó el gesto. Revisa que JARVIS Control en Pantalla siga activado en Accesibilidad."
     }
 
     /**

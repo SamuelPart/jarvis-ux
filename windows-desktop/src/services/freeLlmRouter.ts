@@ -55,7 +55,8 @@ Reglas de acción en AMBOS dispositivos (SIMETRÍA TOTAL PC <-> ANDROID):
    - OPEN_APP: {"app_name": "chrome" | "spotify" | "youtube" | "whatsapp" | "tiktok" | "instagram" | "vscode" | "notepad" | "calculadora"}
    - TYPE_TEXT (escribir texto y opcionalmente presionar Enter/Enviar): {"text": "texto a escribir", "submit": true}
    - SCREEN_TAP (clic real del mouse en PC o toque en pantalla en Android buscando el botón por nombre o coordenadas 0.0-1.0): {"target_text": "nombre del botón en pantalla"} o {"x": 0.5, "y": 0.5, "double_click": false, "right_click": false}
-   - SCREEN_SWIPE (rueda de scroll en PC o deslizar dedo en Android): {"direction": "down" | "up" | "left" | "right"}
+   - SCREEN_SWIPE (rueda de scroll en PC o deslizar dedo en Android): {"direction": "swipe_up" | "swipe_down" | "scroll_up" | "scroll_down" | "left" | "right"}.
+     "Desliza hacia arriba" = swipe_up (gesto literal). "Desliza hacia abajo" = swipe_down. "Baja la página / siguiente video" = scroll_down. "Sube la página / vuelve arriba" = scroll_up.
    - SYSTEM_NAV (navegación del sistema en PC o Android): {"action": "back" | "home" | "recents" | "notifications" | "quick_settings" | "screenshot" | "close" | "lock"}
    - READ_SCREEN (leer qué ventana o contenido hay abierto en pantalla de PC o Android): {}
    - MEDIA_CONTROL: {"action": "play_pause" | "next" | "previous" | "mute"}
@@ -65,6 +66,45 @@ Reglas de acción en AMBOS dispositivos (SIMETRÍA TOTAL PC <-> ANDROID):
    - SET_ALARM: {"hour": 7, "minute": 30, "label": "JARVIS"}
    - OPEN_MAPS: {"query": "lugar"}
    - SPEAK_TEXT: {}`;
+}
+
+function normalizeScreenSwipeIntent(
+  intent: JarvisStructuredIntent,
+  userPrompt: string
+): JarvisStructuredIntent {
+  if (intent.command_type !== 'SCREEN_SWIPE') return intent;
+
+  const lower = userPrompt.toLowerCase().trim();
+  const current =
+    typeof intent.payload?.direction === 'string'
+      ? intent.payload.direction.toLowerCase().replace(/-/g, '_')
+      : '';
+
+  let direction = current;
+  if (lower.includes('hacia arriba')) direction = 'swipe_up';
+  else if (lower.includes('hacia abajo')) direction = 'swipe_down';
+  else if (
+    lower.includes('baja la página') ||
+    lower.includes('baja la pantalla') ||
+    lower.includes('siguiente video')
+  ) direction = 'scroll_down';
+  else if (
+    lower.includes('sube la página') ||
+    lower.includes('sube la pantalla') ||
+    lower.includes('vuelve arriba')
+  ) direction = 'scroll_up';
+  else if (
+    ['swipe_up', 'swipe_down', 'scroll_up', 'scroll_down', 'left', 'right'].includes(current)
+  ) direction = current;
+  else if (current === 'up') direction = 'scroll_up';
+  else if (current === 'down') direction = 'scroll_down';
+  else direction = 'scroll_down';
+
+  if (direction === current) return intent;
+  return {
+    ...intent,
+    payload: { ...(intent.payload ?? {}), direction },
+  };
 }
 
 function extractJsonObject(raw: string): JarvisStructuredIntent {
@@ -598,17 +638,22 @@ export function buildDeterministicLocalIntent(
     lower.includes('baja la página') ||
     lower.includes('baja la pantalla') ||
     lower.includes('siguiente video') ||
+    lower.includes('sube la página') ||
     lower.includes('sube la pantalla')
   ) {
-    const dir = lower.includes('arriba') || lower.includes('sube')
-      ? 'up'
+    const dir = lower.includes('hacia arriba')
+      ? 'swipe_up'
+      : lower.includes('hacia abajo')
+      ? 'swipe_down'
+      : lower.includes('arriba') || lower.includes('sube')
+      ? 'scroll_up'
       : lower.includes('izquierda')
       ? 'left'
       : lower.includes('derecha')
       ? 'right'
-      : 'down';
+      : 'scroll_down';
     return {
-      spoken_reply: `Deslizando hacia ${dir === 'up' ? 'arriba' : 'abajo'}.`,
+      spoken_reply: 'Deslizando pantalla.',
       execution_scope: scope,
       target_device: targetDevice,
       command_type: 'SCREEN_SWIPE',
@@ -706,8 +751,9 @@ export async function routeJarvisPrompt(
         history,
         userFacts
       );
+      const normalizedIntent = normalizeScreenSwipeIntent(intent, userPrompt);
       return {
-        intent,
+        intent: normalizedIntent,
         providerUsed: provider.id,
         providerLabel: provider.name,
         modelUsed,

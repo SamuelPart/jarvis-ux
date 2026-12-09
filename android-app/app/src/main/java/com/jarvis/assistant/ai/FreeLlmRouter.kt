@@ -81,12 +81,43 @@ class FreeLlmRouter {
                - Si pide manejar este móvil (o no menciona la PC): execution_scope = "LOCAL", target_device = "ANDROID".
             3. Esquemas de control autónomo en ambos dispositivos:
                - Tocar/hacer clic en un botón o texto en pantalla ("toca Buscar", "dale clic a Suscribirse", "presiona Enviar", "haz clic en el centro"): command_type = "SCREEN_TAP", payload = {"target_text": "Buscar"} (o {"x": 0.5, "y": 0.5}).
-               - Deslizar o hacer scroll ("baja", "desliza abajo", "siguiente video", "sube", "haz scroll abajo en mi PC"): command_type = "SCREEN_SWIPE", payload = {"direction": "down" | "up" | "left" | "right"}.
+               - Deslizar o hacer scroll: command_type = "SCREEN_SWIPE", payload = {"direction": "swipe_up" | "swipe_down" | "scroll_up" | "scroll_down" | "left" | "right"}.
+                 "Desliza hacia arriba" = swipe_up (gesto literal, p. ej. abrir drawer). "Desliza hacia abajo" = swipe_down. "Baja la página / siguiente video" = scroll_down. "Sube la página / vuelve arriba" = scroll_up.
                - Escribir texto y enviar ("escribe hola qué tal y envíalo"): command_type = "TYPE_TEXT", payload = {"text": "hola qué tal", "submit": true}.
                - Navegación del sistema ("ve atrás", "ve a inicio/escritorio", "abre notificaciones", "abre ajustes rápidos", "toma captura de pantalla", "cierra la ventana", "bloquea"): command_type = "SYSTEM_NAV", payload = {"action": "back" | "home" | "recents" | "notifications" | "quick_settings" | "screenshot" | "close" | "lock"}.
                - Leer qué hay en pantalla ("¿qué dice en mi pantalla?" / "¿qué hay abierto en mi PC?"): command_type = "READ_SCREEN", payload = {}.
                - Abrir apps ("abre WhatsApp", "abre TikTok", "abre Instagram", "abre Spotify", "abre Chrome"): command_type = "OPEN_APP", payload = {"app_name": "whatsapp"}.
         """.trimIndent()
+    }
+
+    private fun normalizeScreenSwipeIntent(
+        intent: JarvisStructuredIntent,
+        utterance: String
+    ): JarvisStructuredIntent {
+        if (intent.commandType != "SCREEN_SWIPE") return intent
+        val lower = utterance.lowercase().trim()
+        val current = intent.payload["direction"]?.jsonPrimitive?.contentOrNull
+            ?.lowercase()
+            ?.replace('-', '_')
+            .orEmpty()
+
+        val resolved = when {
+            lower.contains("hacia arriba") -> "swipe_up"
+            lower.contains("hacia abajo") -> "swipe_down"
+            lower.contains("baja la página") || lower.contains("baja la pantalla") || lower.contains("siguiente video") -> "scroll_down"
+            lower.contains("sube la página") || lower.contains("sube la pantalla") || lower.contains("vuelve arriba") -> "scroll_up"
+            current in setOf("swipe_up", "swipe_down", "scroll_up", "scroll_down", "left", "right") -> current
+            current == "up" -> "scroll_up"
+            current == "down" -> "scroll_down"
+            else -> "scroll_down"
+        }
+
+        if (resolved == current) return intent
+        return intent.copy(
+            payload = JsonObject(intent.payload.toMutableMap().apply {
+                put("direction", JsonPrimitive(resolved))
+            })
+        )
     }
 
     suspend fun routePrompt(
@@ -103,6 +134,7 @@ class FreeLlmRouter {
                 var parsedIntent: JarvisStructuredIntent? = null
                 val elapsed = measureTimeMillis {
                     parsedIntent = callProvider(slot, userUtterance, history, userFacts)
+                        ?.let { normalizeScreenSwipeIntent(it, userUtterance) }
                 }
                 val resolved = parsedIntent
                 if (resolved != null) {
@@ -464,10 +496,12 @@ class FreeLlmRouter {
 
         if (lower.contains("desliza") || lower.contains("baja") || lower.contains("scroll") || lower.contains("siguiente video") || lower.contains("sube")) {
             val dir = when {
-                lower.contains("arriba") || lower.contains("sube") -> "up"
+                lower.contains("hacia arriba") -> "swipe_up"
+                lower.contains("hacia abajo") -> "swipe_down"
+                lower.contains("arriba") || lower.contains("sube") -> "scroll_up"
                 lower.contains("izquierda") -> "left"
                 lower.contains("derecha") -> "right"
-                else -> "down"
+                else -> "scroll_down"
             }
             return JarvisStructuredIntent(
                 spokenReply = if (targetsPc) "Deslizando pantalla en tu PC." else "Deslizando tu pantalla.",
