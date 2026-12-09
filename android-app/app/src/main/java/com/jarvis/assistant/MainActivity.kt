@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Hearing
+import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material3.Text
 import androidx.compose.material3.Icon
@@ -62,6 +63,7 @@ import com.jarvis.assistant.ui.components.TAB_ECOSYSTEM
 import com.jarvis.assistant.ui.components.TAB_MEMORY
 import com.jarvis.assistant.ui.components.TAB_MOTOR
 import com.jarvis.assistant.ui.components.jarvisBackdrop
+import com.jarvis.assistant.platform.JarvisNotificationGuardianService
 import com.jarvis.assistant.ui.screens.ByokControlScreen
 import com.jarvis.assistant.ui.screens.EcosystemScreen
 import com.jarvis.assistant.ui.theme.JarvisPalette
@@ -153,6 +155,15 @@ private fun JarvisRootApp(vm: JarvisViewModel = viewModel()) {
                 }.toTypedArray()
                 sentinelPermissionsLauncher.launch(perms)
             }
+        }
+    }
+
+    val openGuardianWithAccess = {
+        if (JarvisNotificationGuardianService.isNotificationAccessGranted(context)) {
+            vm.toggleGuardian()
+        } else {
+            vm.setGuardianEnabled(false)
+            context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         }
     }
 
@@ -249,6 +260,40 @@ private fun JarvisRootApp(vm: JarvisViewModel = viewModel()) {
                                     onClick = vm::openHandsControlSetup,
                                     modifier = Modifier.weight(1f)
                                 )
+                                ControlPulseCard(
+                                    icon = Icons.Outlined.NotificationsActive,
+                                    active = state.isGuardianEnabled,
+                                    title = if (state.isGuardianEnabled) "VIGÍA ON" else "VIGÍA",
+                                    detail = if (state.isGuardianEnabled)
+                                        "×3 cada ${state.guardianRepeatIntervalSeconds}s · con calma"
+                                    else "mensajes y llamadas",
+                                    onClick = openGuardianWithAccess,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+
+                            if (state.isGuardianEnabled) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(bottom = 7.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                ) {
+                                    GuardianMiniChip(
+                                        icon = Icons.Outlined.NotificationsActive,
+                                        label = "cada ${state.guardianRepeatIntervalSeconds}s",
+                                        active = true,
+                                        onClick = vm::cycleGuardianRepeatInterval,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    GuardianMiniChip(
+                                        icon = Icons.Outlined.Hearing,
+                                        label = if (state.isGuardianQuietHoursEnabled) "silencio 23–07 ✓" else "silencio 23–07",
+                                        active = state.isGuardianQuietHoursEnabled,
+                                        onClick = { vm.setGuardianQuietHoursEnabled(!state.isGuardianQuietHoursEnabled) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
                             }
 
                             QuickCommandRail(
@@ -290,7 +335,9 @@ private fun JarvisRootApp(vm: JarvisViewModel = viewModel()) {
                         ByokControlScreen(
                             slots = state.providerSlots,
                             onUpdateKey = vm::updateProviderSlot,
-                            onPingSlot = vm::pingProviderSlot
+                            onPingSlot = vm::pingProviderSlot,
+                            guardianAdvancedAiEnabled = state.isGuardianAdvancedAiEnabled,
+                            onSetGuardianAdvancedAi = vm::setGuardianAdvancedAiEnabled
                         )
                     }
                     TAB_MEMORY -> {
@@ -323,6 +370,40 @@ private fun JarvisRootApp(vm: JarvisViewModel = viewModel()) {
                 onSelected = { selectedTab = it }
             )
         }
+    }
+}
+
+@Composable
+private fun GuardianMiniChip(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        modifier = modifier
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+            .background(if (active) JarvisPalette.PolestarAmberSoft else JarvisPalette.FrostedGlass)
+            .border(1.dp, if (active) JarvisPalette.PolestarAmber.copy(alpha = 0.4f) else JarvisPalette.TitaniumHairline, androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 7.dp)
+    ) {
+        androidx.compose.material3.Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (active) JarvisPalette.PolestarAmber else JarvisPalette.TitaniumSecondary,
+            modifier = Modifier.size(12.dp)
+        )
+        androidx.compose.material3.Text(
+            text = label,
+            color = if (active) JarvisPalette.LuminousSilver else JarvisPalette.TitaniumSecondary,
+            fontSize = 8.sp,
+            letterSpacing = 0.6.sp,
+            maxLines = 1
+        )
     }
 }
 

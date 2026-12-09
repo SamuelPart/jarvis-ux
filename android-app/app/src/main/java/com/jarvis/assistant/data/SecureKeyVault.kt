@@ -86,6 +86,34 @@ class SecureKeyVault(context: Context) {
         get() = prefs.getBoolean("jarvis_background_jarvis_stt", true)
         set(value) = prefs.edit().putBoolean("jarvis_background_jarvis_stt", value).apply()
 
+    // Device Guardian is deliberately opt-in and off by default. It requires Android Notification Access.
+    var guardianEnabled: Boolean
+        get() = prefs.getBoolean("jarvis_device_guardian_enabled", false)
+        set(value) = prefs.edit().putBoolean("jarvis_device_guardian_enabled", value).apply()
+
+    // Optional BYOK analysis is also opt-in. The full alert text is sent only when this is true.
+    var guardianAdvancedAiEnabled: Boolean
+        get() = prefs.getBoolean("jarvis_device_guardian_advanced_ai", false)
+        set(value) = prefs.edit().putBoolean("jarvis_device_guardian_advanced_ai", value).apply()
+
+    // Quiet hours: no voice, no vibration. A silent on-screen alert still appears. Default 23:00–07:00.
+    var guardianQuietHoursEnabled: Boolean
+        get() = prefs.getBoolean("jarvis_guardian_quiet_hours_enabled", true)
+        set(value) = prefs.edit().putBoolean("jarvis_guardian_quiet_hours_enabled", value).apply()
+
+    var guardianQuietStartMinutes: Int
+        get() = prefs.getInt("jarvis_guardian_quiet_start_min", 23 * 60)
+        set(value) = prefs.edit().putInt("jarvis_guardian_quiet_start_min", value.coerceIn(0, 1439)).apply()
+
+    var guardianQuietEndMinutes: Int
+        get() = prefs.getInt("jarvis_guardian_quiet_end_min", 7 * 60)
+        set(value) = prefs.edit().putInt("jarvis_guardian_quiet_end_min", value.coerceIn(0, 1439)).apply()
+
+    // Calm-repeat spacing for the 3 urgent announcements. Default 45s.
+    var guardianRepeatIntervalSeconds: Int
+        get() = prefs.getInt("jarvis_guardian_repeat_interval_s", 45)
+        set(value) = prefs.edit().putInt("jarvis_guardian_repeat_interval_s", value.coerceIn(15, 300)).apply()
+
     val deviceKey: String
         get() {
             val existing = prefs.getString("jarvis_android_device_key", null)

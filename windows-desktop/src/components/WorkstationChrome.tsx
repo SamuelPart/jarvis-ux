@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import {
   Activity,
   ArrowRight,
+  BellRing,
   BatteryCharging,
   Bot,
   CircuitBoard,
@@ -111,6 +112,14 @@ interface TelemetryDeckProps {
   configuredCount: number;
   coreState: JarvisCoreState;
   backgroundListening: boolean;
+  windowsGuardianEnabled: boolean;
+  windowsGuardianAccess: string;
+  windowsGuardianQuietHours: boolean;
+  windowsGuardianIntervalSeconds: number;
+  windowsGuardianQuietNow: boolean;
+  onToggleWindowsGuardian: () => void;
+  onToggleWindowsGuardianQuietHours: () => void;
+  onCycleWindowsGuardianInterval: () => void;
 }
 
 const stateLabel: Record<JarvisCoreState, string> = {
@@ -128,6 +137,14 @@ export function TelemetryDeck({
   configuredCount,
   coreState,
   backgroundListening,
+  windowsGuardianEnabled,
+  windowsGuardianAccess,
+  windowsGuardianQuietHours,
+  windowsGuardianIntervalSeconds,
+  windowsGuardianQuietNow,
+  onToggleWindowsGuardian,
+  onToggleWindowsGuardianQuietHours,
+  onCycleWindowsGuardianInterval,
 }: TelemetryDeckProps) {
   const uptime = formatUptime(telemetry.uptime_seconds);
   const ramPercent = Math.min(100, Math.max(0, telemetry.ram_percent));
@@ -171,6 +188,44 @@ export function TelemetryDeck({
         <StatusLine label="Router BYOK" value={`${configuredCount}/5 CLAVES`} online={configuredCount > 0} />
         <StatusLine label="Tiempo activo" value={uptime} online />
       </section>
+
+      <button
+        type="button"
+        className={`guardian-toggle-card ${windowsGuardianEnabled ? 'is-armed' : ''}`}
+        onClick={onToggleWindowsGuardian}
+        aria-pressed={windowsGuardianEnabled}
+      >
+        <span className="guardian-toggle-sigil"><BellRing size={15} strokeWidth={1.7} /></span>
+        <span className="guardian-toggle-copy">
+          <b>VIGÍA WINDOWS</b>
+          <small>{windowsGuardianEnabled
+            ? (windowsGuardianAccess === 'authorized' ? 'Velando notificaciones y avisos nativos' : 'Activado · permiso de notificaciones pendiente')
+            : 'Apagada por defecto · avisos urgentes 3× calmados'}</small>
+        </span>
+        <span className="guardian-toggle-switch" aria-hidden="true"><span /></span>
+      </button>
+
+      {windowsGuardianEnabled && (
+        <div className="guardian-config-row" aria-label="Configuración de Vigía">
+          <button
+            type="button"
+            className="guardian-mini-chip"
+            onClick={onCycleWindowsGuardianInterval}
+            title="Espacio entre los 3 avisos calmados"
+          >
+            cada {windowsGuardianIntervalSeconds}s
+          </button>
+          <button
+            type="button"
+            className={`guardian-mini-chip ${windowsGuardianQuietHours ? 'is-on' : ''}`}
+            onClick={onToggleWindowsGuardianQuietHours}
+            aria-pressed={windowsGuardianQuietHours}
+            title="Sin voz ni sonido de 23:00 a 07:00"
+          >
+            silencio 23–07{windowsGuardianQuietHours ? ' ✓' : ''}{windowsGuardianQuietNow ? ' · ahora' : ''}
+          </button>
+        </div>
+      )}
 
       <div className="deck-note">
         <Sparkles size={13} aria-hidden="true" />

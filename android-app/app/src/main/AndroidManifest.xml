@@ -84,6 +84,25 @@
                 android:resource="@xml/jarvis_accessibility_service" />
         </service>
 
+        <!-- Device Guardian: explicitly opt-in notification/call triage (full text, local rules; nothing persisted) -->
+        <service
+            android:name=".platform.JarvisNotificationGuardianService"
+            android:exported="true"
+            android:label="JARVIS Vigía de Alertas"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+        <receiver
+            android:name=".platform.JarvisGuardianAckReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.jarvis.assistant.GUARDIAN_ACK_ALERT" />
+            </intent-filter>
+        </receiver>
+
         <!-- Background Jarvis Microphone Service (reacts only after “Jarvis”) -->
         <service
             android:name=".platform.JarvisWakeWordService"

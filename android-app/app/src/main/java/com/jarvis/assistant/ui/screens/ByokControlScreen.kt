@@ -37,7 +37,9 @@ import com.jarvis.assistant.ui.theme.JarvisPalette
 fun ByokControlScreen(
     slots: List<ProviderSlotConfig>,
     onUpdateKey: (LlmProviderId, String, Boolean) -> Unit,
-    onPingSlot: (ProviderSlotConfig) -> Unit
+    onPingSlot: (ProviderSlotConfig) -> Unit,
+    guardianAdvancedAiEnabled: Boolean = false,
+    onSetGuardianAdvancedAi: (Boolean) -> Unit = {}
 ) {
     LazyColumn(
         modifier = Modifier
@@ -50,6 +52,47 @@ fun ByokControlScreen(
                 eyebrow = "Motor de inferencia",
                 title = "BYOK · tu cerebro, tus claves"
             )
+        }
+
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(if (guardianAdvancedAiEnabled) JarvisPalette.PolestarAmberSoft else JarvisPalette.FrostedGlass)
+                    .border(1.dp, if (guardianAdvancedAiEnabled) JarvisPalette.PolestarAmber.copy(alpha = 0.45f) else JarvisPalette.TitaniumHairline, RoundedCornerShape(20.dp))
+                    .padding(16.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "VIGÍA CON BYOK · OPCIONAL",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (guardianAdvancedAiEnabled) JarvisPalette.PolestarAmber else JarvisPalette.LuminousSilver
+                        )
+                        Spacer(modifier = Modifier.height(5.dp))
+                        Text(
+                            text = "Si lo activas, JARVIS envía el texto autorizado de una alerta urgente a tu proveedor activo para pedir consejo breve. Por defecto analiza en el dispositivo y nunca ejecuta acciones.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = JarvisPalette.TitaniumSecondary
+                        )
+                    }
+                    Switch(
+                        checked = guardianAdvancedAiEnabled,
+                        onCheckedChange = onSetGuardianAdvancedAi,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = JarvisPalette.ObsidianBase,
+                            checkedTrackColor = JarvisPalette.AlabasterPrimary,
+                            uncheckedThumbColor = JarvisPalette.TitaniumSecondary,
+                            uncheckedTrackColor = JarvisPalette.GraphiteSurface
+                        )
+                    )
+                }
+            }
         }
 
         item {

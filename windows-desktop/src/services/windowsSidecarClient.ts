@@ -214,3 +214,105 @@ export async function speakWithEdgeTts(
     }
   }, 80);
 }
+
+export interface GuardianAlert {
+  id: string;
+  source: string;
+  title: string;
+  body: string;
+  advice: string;
+  priority: 'URGENT' | 'IMPORTANT';
+  created_at: number;
+}
+
+export interface GuardianStatus {
+  enabled: boolean;
+  access: 'authorized' | 'denied' | 'unspecified' | 'unavailable' | 'unsupported' | 'error';
+  pending_alerts: number;
+  platform: string;
+  quiet_hours_enabled?: boolean;
+  quiet_start_minutes?: number;
+  quiet_end_minutes?: number;
+  repeat_interval_seconds?: number;
+  quiet_hours_now?: boolean;
+}
+
+function normalizeGuardianStatus(data: Record<string, unknown>): GuardianStatus {
+  return {
+    enabled: Boolean(data.enabled),
+    access: (data.access as GuardianStatus['access']) ?? 'unavailable',
+    pending_alerts: Number(data.pending_alerts ?? 0),
+    platform: String(data.platform ?? 'unknown'),
+    quiet_hours_enabled: data.quiet_hours_enabled !== undefined ? Boolean(data.quiet_hours_enabled) : true,
+    quiet_start_minutes: data.quiet_start_minutes !== undefined ? Number(data.quiet_start_minutes) : 1380,
+    quiet_end_minutes: data.quiet_end_minutes !== undefined ? Number(data.quiet_end_minutes) : 420,
+    repeat_interval_seconds: data.repeat_interval_seconds !== undefined ? Number(data.repeat_interval_seconds) : 45,
+    quiet_hours_now: Boolean(data.quiet_hours_now ?? false),
+  };
+}
+
+export async function fetchWindowsGuardianStatus(): Promise<GuardianStatus> {
+  try {
+    const res = await fetch(`${getSidecarBaseUrl()}/guardian/status`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return normalizeGuardianStatus(await res.json());
+  } catch {
+    return { enabled: false, access: 'unavailable', pending_alerts: 0, platform: 'unknown', quiet_hours_enabled: true, quiet_start_minutes: 1380, quiet_end_minutes: 420, repeat_interval_seconds: 45, quiet_hours_now: false };
+  }
+}
+
+export async function updateWindowsGuardianConfig(patch: {
+  quiet_hours_enabled?: boolean;
+  repeat_interval_seconds?: number;
+  quiet_start_minutes?: number;
+  quiet_end_minutes?: number;
+}): Promise<GuardianStatus> {
+  try {
+    const res = await fetch(`${getSidecarBaseUrl()}/guardian/config`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return normalizeGuardianStatus(await res.json());
+  } catch {
+    return fetchWindowsGuardianStatus();
+  }
+}
+
+export async function setWindowsGuardianEnabled(enabled: boolean): Promise<GuardianStatus> {
+  try {
+    const res = await fetch(`${getSidecarBaseUrl()}/guardian/toggle`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled }),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return normalizeGuardianStatus(await res.json());
+  } catch {
+    return fetchWindowsGuardianStatus();
+  }
+}
+
+export async function fetchWindowsGuardianAlerts(): Promise<GuardianAlert[]> {
+  try {
+    const res = await fetch(`${getSidecarBaseUrl()}/guardian/alerts`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    const raw: unknown[] = Array.isArray(data.alerts) ? data.alerts : [];
+    return raw.map((alert) => {
+      const item = alert as Record<string, unknown>;
+      return {
+        id: String(item.id ?? `guardian-${Date.now()}`),
+        source: String(item.source ?? 'Windows'),
+        title: String(item.title ?? 'Alerta'),
+        body: String(item.body ?? ''),
+        advice: String(item.advice ?? 'Atiéndela primero.'),
+        priority: item.priority === 'IMPORTANT' ? 'IMPORTANT' : 'URGENT',
+        created_at: Number(item.created_at ?? Date.now() / 1000),
+      };
+    });
+  } catch {
+    return [];
+  }
+}

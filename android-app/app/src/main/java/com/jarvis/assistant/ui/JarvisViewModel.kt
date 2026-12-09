@@ -44,6 +44,10 @@ data class JarvisUiState(
     val isLanPaired: Boolean = false,
     val isHandsEnabled: Boolean = false,
     val isAlwaysWakeEnabled: Boolean = false,
+    val isGuardianEnabled: Boolean = false,
+    val isGuardianAdvancedAiEnabled: Boolean = false,
+    val isGuardianQuietHoursEnabled: Boolean = true,
+    val guardianRepeatIntervalSeconds: Int = 45,
     val supabaseUrl: String = "",
     val supabaseAnonKey: String = "",
     val authenticatedEmail: String = "",
@@ -75,6 +79,10 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             isLanPaired = lanBridge.isPaired(),
             isHandsEnabled = actionExecutor.isHandsControlEnabled(),
             isAlwaysWakeEnabled = vault.alwaysListeningWakeWord,
+            isGuardianEnabled = vault.guardianEnabled,
+            isGuardianAdvancedAiEnabled = vault.guardianAdvancedAiEnabled,
+            isGuardianQuietHoursEnabled = vault.guardianQuietHoursEnabled,
+            guardianRepeatIntervalSeconds = vault.guardianRepeatIntervalSeconds,
             supabaseUrl = vault.supabaseUrl,
             supabaseAnonKey = vault.supabaseAnonKey,
             authenticatedEmail = vault.supabaseUserEmail,
@@ -157,6 +165,35 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     fun toggleAlwaysWakeWord() {
         actionExecutor.performPrecisionHapticTick(strong = true)
         setAlwaysWakeEnabled(!_uiState.value.isAlwaysWakeEnabled)
+    }
+
+    fun setGuardianEnabled(enabled: Boolean) {
+        actionExecutor.performPrecisionHapticTick(strong = true)
+        vault.guardianEnabled = enabled
+        _uiState.update { it.copy(isGuardianEnabled = enabled) }
+    }
+
+    fun toggleGuardian() {
+        setGuardianEnabled(!_uiState.value.isGuardianEnabled)
+    }
+
+    fun setGuardianQuietHoursEnabled(enabled: Boolean) {
+        vault.guardianQuietHoursEnabled = enabled
+        _uiState.update { it.copy(isGuardianQuietHoursEnabled = enabled) }
+    }
+
+    fun cycleGuardianRepeatInterval() {
+        val options = intArrayOf(30, 45, 90)
+        val current = _uiState.value.guardianRepeatIntervalSeconds
+        val next = options[(options.indexOf(current).let { if (it == -1) 1 else it } + 1) % options.size]
+        vault.guardianRepeatIntervalSeconds = next
+        _uiState.update { it.copy(guardianRepeatIntervalSeconds = next) }
+    }
+
+    fun setGuardianAdvancedAiEnabled(enabled: Boolean) {
+        actionExecutor.performPrecisionHapticTick()
+        vault.guardianAdvancedAiEnabled = enabled
+        _uiState.update { it.copy(isGuardianAdvancedAiEnabled = enabled) }
     }
 
     fun openHandsControlSetup() {

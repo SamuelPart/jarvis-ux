@@ -44,6 +44,39 @@ except Exception:
 
 BOOT_TIMESTAMP = time.time()
 
+# Optional Windows Guardian (toast notifications). Loaded from the same directory; safe on Linux.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+try:
+    from windows_guardian import (
+        guardian_status,
+        get_alerts as guardian_get_alerts,
+        poll_notifications_once,
+        set_guardian_enabled,
+        update_guardian_config,
+        speak_sequence as guardian_speak_sequence,
+    )
+    HAS_WINDOWS_GUARDIAN = True
+except Exception:
+    HAS_WINDOWS_GUARDIAN = False
+
+    def guardian_status() -> Dict[str, Any]:
+        return {"enabled": False, "access": "unavailable", "pending_alerts": 0, "platform": sys.platform}
+
+    def guardian_get_alerts(limit: int = 10) -> List[Dict[str, Any]]:
+        return []
+
+    def poll_notifications_once() -> Dict[str, Any]:
+        return {"ok": False, "enabled": False, "access": "unavailable"}
+
+    def set_guardian_enabled(enabled: bool) -> Dict[str, Any]:
+        return guardian_status()
+
+    def update_guardian_config(patch: Dict[str, Any]) -> Dict[str, Any]:
+        return guardian_status()
+
+    def guardian_speak_sequence(text: str, repeats: int = 3, interval_seconds: int = 45) -> bool:
+        return False
+
 # ---------------------------------------------------------------------------
 # Zero-Config Instant Wi-Fi Pairing State (6-Digit PIN — No Supabase Needed!)
 # ---------------------------------------------------------------------------
@@ -708,7 +741,18 @@ async def handle_execute(body: Dict[str, Any]) -> tuple[int, Dict[str, Any]]:
         return 200, {"ok": True, "command_type": cmd, "response_text": labels.get(power_action, "Listo.")}
 
     if cmd == "SPEAK_TEXT":
-        return 200, {"ok": True, "command_type": cmd, "response_text": str(payload.get("text", "Listo."))}
+        text = str(payload.get("text", "Listo."))[:1200]
+        # Android Guardian sends source=guardian with delivery=windows_native so the tray/background PC can speak.
+        if str(payload.get("source", "")).lower() == "guardian":
+            try:
+                repeats = int(payload.get("repeats", 3))
+                interval_seconds = int(payload.get("interval_seconds", 45))
+            except Exception:
+                repeats, interval_seconds = 3, 45
+            if not dry_run:
+                asyncio.create_task(asyncio.to_thread(guardian_speak_sequence, text, repeats, interval_seconds))
+            return 200, {"ok": True, "command_type": cmd, "response_text": "Vigía Windows: 3 avisos calmados programados (o silencio si son horas de quietud)."}
+        return 200, {"ok": True, "command_type": cmd, "response_text": text}
 
     return 400, {"ok": False, "detail": f"Comando no soportado: {cmd}"}
 
@@ -824,6 +868,16 @@ async def _handle_client(reader: asyncio.StreamReader, writer: asyncio.StreamWri
             resp = _build_http_response(200, snap)
         elif method == "GET" and path == "/lan/info":
             resp = _build_http_response(200, get_lan_pairing_status())
+        elif method == "GET" and path == "/guardian/status":
+            resp = _build_http_response(200, guardian_status())
+        elif method == "POST" and path == "/guardian/toggle":
+            data = json.loads(body_raw.decode("utf-8") or "{}")
+            resp = _build_http_response(200, set_guardian_enabled(bool(data.get("enabled", False))))
+        elif method == "POST" and path == "/guardian/config":
+            data = json.loads(body_raw.decode("utf-8") or "{}")
+            resp = _build_http_response(200, update_guardian_config(data if isinstance(data, dict) else {}))
+        elif method == "GET" and path == "/guardian/alerts":
+            resp = _build_http_response(200, {"alerts": guardian_get_alerts(10), "guardian": guardian_status()})
         elif method == "POST" and path == "/lan/pair":
             data = json.loads(body_raw.decode("utf-8") or "{}")
             pin = str(data.get("pin", "")).strip()
@@ -912,11 +966,22 @@ async def _handle_client(reader: asyncio.StreamReader, writer: asyncio.StreamWri
             pass
 
 
+async def _guardian_loop() -> None:
+    # Poll Windows toast notifications only when the user explicitly enables Guardian.
+    while True:
+        try:
+            await asyncio.to_thread(poll_notifications_once)
+        except Exception:
+            pass
+        await asyncio.sleep(5.0)
+
+
 async def run_server() -> None:
     if sys.platform == "win32":
         # Prime initial CPU delta measurement
         _win32_cpu_percent()
 
+    asyncio.create_task(_guardian_loop())
     port = int(os.environ.get("JARVIS_SIDECAR_PORT", "8765"))
     # Bind 0.0.0.0 so paired Android phones on the same Wi-Fi can connect via 6-digit PIN
     server = await asyncio.start_server(_handle_client, host="0.0.0.0", port=port)

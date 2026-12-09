@@ -169,3 +169,29 @@ Ambos dispositivos ofrecen **exactamente las mismas capacidades**, ejecutables *
 - Dentro de casa (Wi-Fi) el canal LAN directo funciona **sin abrir ninguna app** en el destino mientras el servicio/sidecar esté activo; fuera de casa se usa el canal Supabase Realtime (requiere sesión iniciada en ambos dispositivos).
 - **Transparencia de STT:** el modo elegido usa reconocimiento continuo del sistema (Google/Edge). No es detección local de wake word. JARVIS filtra el resultado y descarta todo lo que no incluya “Jarvis”, pero el audio puede ser procesado por el proveedor de voz del sistema antes de esa comprobación.
 
+
+## 7. Vigía JARVIS — Guardián de Alertas Urgentes (Android + Windows)
+
+Vigía es un **guardián de fondo, opt-in y desactivado por defecto** que vela por lo que ocurre en cada dispositivo (notificaciones, mensajes y avisos de llamadas) y actúa por iniciativa propia cuando algo puede ser urgente: en lugar de solo responder cuando se lo pides, te avisa, te da el mejor consejo situacional y, si es urgente, **repite el aviso 3 veces con calma** (voz tranquila + notificación privada), respetando tus horas de silencio.
+
+| Aspecto | Android (`/android-app`) | Windows 11 (`/windows-desktop` + `python-sidecar`) |
+| :--- | :--- | :--- |
+| Fuente de eventos | `NotificationListenerService` (avisos del sistema, incluido `Teléfono`/`Dialer`: entrantes, perdidas, llamadas en curso) | `UserNotificationListener` WinRT (toasts de todas las apps), sondeo cada 5 s mientras esté activo |
+| Activación | Tarjeta **VIGÍA** en Núcleo + permiso *Acceso a notificaciones* (Ajustes → Acceso a notificaciones) | Tarjeta **VIGÍA WINDOWS** en Telemetría + permiso de notificaciones de Windows |
+| Clasificación | Triaje local determinista por palabras clave (es/en) + puntuación; `URGENT` ≥ 6, `IMPORTANT` ≥ 3 | Mismo triaje local replicado en `windows_guardian.py` |
+| Consejo | Consejos locales en español según tipo (llamada, salud, seguridad financiera, trabajo, calendario, entrega). Opcional: consejo más profundo vía **BYOK** (`Vigía con BYOK`, opt-in aparte); nunca ejecuta acciones | Mismo consejo local. No hay envío a la nube ni acciones |
+| Urgente ×3 | TTS calmado 3× (≈ con espaciado configurable 30/45/90 s), notificación persistente privada con **“Ya lo vi”**, silencio ante horas de silencio; el plazo se cancela al acusar recibo | `System.Speech` vía PowerShell oculto 3× (System.Speech, texto escapado), con espaciado configurable; no aparece UI modal |
+| Horas de silencio | 23:00–07:00 por defecto (configurable, conmute en la tarjeta VIGÍA): **sin voz ni vibración**, solo un aviso visual silencioso | 23:00–07:00 por defecto (persistido en `.jarvis_guardian.json`, conmute en la tarjeta VIGÍA WINDOWS): **no sintetiza voz**; la alerta queda visible en la UI |
+| Intervalo entre avisos | Alterna 30 s → 45 s → 90 s | Alterna 30 s → 45 s → 90 s |
+| Entre dispositivos | Si el PC está vinculado (LAN) o hay sesión Realtime, lo urgente se retransmite a Windows (`SPEAK_TEXT` con `source=guardian`); el sidecar habla nativo 3× aunque la app esté minimizada | — |
+
+**Lo que Vigía NO hace todavía (limitaciones honestas):**
+- No detecta audio ni contenido de llamadas en curso por sí mismo; solo ve los avisos/notificaciones que Android o Windows ya publican (p. ej. “Llamada entrante”, “Llamada perdida”). Un receptor nativo de estado de llamada requeriría `READ_PHONE_STATE` y no está incluido.
+- El texto completo de la notificación se usa **solo en local** para el triaje y el consejo local; nunca se persiste ni se registra. Con **Vigía con BYOK** activado, el texto puede salir hacia tu proveedor BYOK (opt-in explícito, siempre con secretos enmascarados).
+- En Windows la lectura de toasts depende de `winsdk` y de que Windows conceda el acceso de notificaciones; fuera de un contexto elegible, Windows puede denegarlo silenciosamente.
+- El consejo BYOK es informativo y **nunca ejecuta acciones** (`execution_scope = NONE`).
+- Builds/tests de Android y el comportamiento real de `winsdk` deben verificarse en hardware (Android Studio + Windows 11); este repositorio no puede compilar la APK.
+
+**Activar en Android:** Núcleo → tarjeta **VIGÍA** → conceder *Acceso a notificaciones* → opcional: ajustar `cada 45s` y `silencio 23–07` en los chips bajo la tarjeta → opcional en Motor (BYOK): activar **Vigía con BYOK**.
+
+**Activar en Windows:** panel **Telemetría en vivo → VIGÍA WINDOWS** (pide acceso a notificaciones de Windows) → ajustar chips `cada 45s` y `silencio 23–07`. Requiere `pip install -r python-sidecar/requirements.txt` en un venv de Windows (`winsdk` se instala solo en win32).

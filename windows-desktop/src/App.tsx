@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
+  AlertTriangle,
   Mic,
   MicOff,
   Minus,
   SendHorizontal,
+  X,
 } from 'lucide-react';
 import { AcousticMeshSphere } from './components/AcousticMeshSphere';
 import { ByokSettingsPanel } from './components/ByokSettingsPanel';
@@ -38,9 +40,15 @@ import {
 } from './services/freeLlmRouter';
 import {
   executeLocalWindowsCommand,
+  fetchWindowsGuardianAlerts,
+  fetchWindowsGuardianStatus,
   fetchWindowsTelemetry,
   queueDirectLanCommandForAndroid,
+  setWindowsGuardianEnabled,
+  updateWindowsGuardianConfig,
   speakWithEdgeTts,
+  GuardianAlert,
+  GuardianStatus,
 } from './services/windowsSidecarClient';
 import { SupabaseRealtimeBridge } from './services/supabaseBridge';
 
@@ -102,6 +110,20 @@ export const App: React.FC = () => {
   const [userId, setUserId] = useState<string | null>(null);
   const [devices, setDevices] = useState<ConnectedDeviceRecord[]>([]);
   const [recentCommands, setRecentCommands] = useState<DeviceCommandRecord[]>([]);
+  const [windowsGuardian, setWindowsGuardian] = useState<GuardianStatus>({
+    enabled: false,
+    access: 'unavailable',
+    pending_alerts: 0,
+    platform: 'unknown',
+    quiet_hours_enabled: true,
+    quiet_start_minutes: 1380,
+    quiet_end_minutes: 420,
+    repeat_interval_seconds: 45,
+    quiet_hours_now: false,
+  });
+  const [windowsGuardianAlert, setWindowsGuardianAlert] = useState<GuardianAlert | null>(null);
+  const seenGuardianAlertIds = useRef(new Set<string>());
+  const sidecarOnlineRef = useRef(false);
 
   const bridgeRef = useRef<SupabaseRealtimeBridge | null>(null);
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
@@ -129,15 +151,67 @@ export const App: React.FC = () => {
     let mounted = true;
     const refresh = async () => {
       const snap = await fetchWindowsTelemetry();
-      if (mounted) setTelemetry(snap);
+      if (mounted) {
+        setTelemetry(snap);
+        sidecarOnlineRef.current = Boolean(snap.sidecarOnline);
+      }
     };
     void refresh();
     const timer = window.setInterval(() => void refresh(), 4000);
+    const refreshGuardian = async () => {
+      const status = await fetchWindowsGuardianStatus();
+      if (mounted) setWindowsGuardian(status);
+      const alerts = await fetchWindowsGuardianAlerts();
+      const fresh = alerts.find((alert) => !seenGuardianAlertIds.current.has(alert.id));
+      if (fresh && mounted) {
+        seenGuardianAlertIds.current.add(fresh.id);
+        setWindowsGuardianAlert(fresh);
+      }
+    };
+    void refreshGuardian();
+    const guardianTimer = window.setInterval(() => void refreshGuardian(), 5000);
     return () => {
       mounted = false;
       clearInterval(timer);
+      clearInterval(guardianTimer);
     };
   }, []);
+
+  const toggleWindowsGuardianQuietHours = async () => {
+    const next = await updateWindowsGuardianConfig({
+      quiet_hours_enabled: !(windowsGuardian.quiet_hours_enabled ?? true),
+    });
+    setWindowsGuardian(next);
+  };
+
+  const cycleWindowsGuardianInterval = async () => {
+    const options = [30, 45, 90];
+    const current = windowsGuardian.repeat_interval_seconds ?? 45;
+    const idx = options.indexOf(current);
+    const nextValue = options[(idx === -1 ? 1 : idx + 1) % options.length];
+    const next = await updateWindowsGuardianConfig({ repeat_interval_seconds: nextValue });
+    setWindowsGuardian(next);
+  };
+
+  const toggleWindowsGuardian = async () => {
+    const next = await setWindowsGuardianEnabled(!windowsGuardian.enabled);
+    setWindowsGuardian(next);
+    if (!next.enabled) {
+      setWindowsGuardianAlert(null);
+      return;
+    }
+    if (next.access !== 'authorized') {
+      setWindowsGuardianAlert({
+        id: `guardian-access-${Date.now()}`,
+        source: 'Windows',
+        title: 'Permiso de notificaciones pendiente',
+        body: 'Activa el acceso de JARVIS a las notificaciones de Windows para que Vigía pueda leer avisos urgentes.',
+        advice: 'Abre Configuración → Sistema → Notificaciones y concede acceso a JARVIS.',
+        priority: 'IMPORTANT',
+        created_at: Date.now() / 1000,
+      });
+    }
+  };
 
   // 3. Keyboard shortcut inside browser/webview (`Alt + Space` focuses input)
   useEffect(() => {
@@ -188,6 +262,8 @@ export const App: React.FC = () => {
       );
 
       setAssistantReply(execResult.responseText);
+      const isGuardianVoice =
+        cmd.command_type === 'SPEAK_TEXT' && cmd.payload_json?.source === 'guardian';
 
       await bridgeRef.current?.markCommandResult(
         cmd.id,
@@ -199,12 +275,24 @@ export const App: React.FC = () => {
         setRecentCommands(await bridgeRef.current.listRecentCommands());
       }
 
-      setCoreState('speaking');
-      await speakWithEdgeTts(
-        execResult.responseText,
-        (lvl) => setAudioLevel(lvl),
-        () => setCoreState('idle')
-      );
+      if (isGuardianVoice) {
+        // Sidecar speaks natively 3× when online. If it is unreachable (web sandbox),
+        // fall back to one calm edge-TTS pass so the urgent alert is never silent.
+        if (sidecarOnlineRef.current) {
+          setCoreState('idle');
+        } else {
+          const spoken = typeof cmd.payload_json?.text === 'string' ? cmd.payload_json.text : execResult.responseText;
+          setCoreState('speaking');
+          await speakWithEdgeTts(spoken, (lvl) => setAudioLevel(lvl), () => setCoreState('idle'));
+        }
+      } else {
+        setCoreState('speaking');
+        await speakWithEdgeTts(
+          execResult.responseText,
+          (lvl) => setAudioLevel(lvl),
+          () => setCoreState('idle')
+        );
+      }
     },
     []
   );
@@ -769,6 +857,14 @@ export const App: React.FC = () => {
             configuredCount={configuredCount}
             coreState={coreState}
             backgroundListening={alwaysWakePc}
+            windowsGuardianEnabled={windowsGuardian.enabled}
+            windowsGuardianAccess={windowsGuardian.access}
+            windowsGuardianQuietHours={windowsGuardian.quiet_hours_enabled ?? true}
+            windowsGuardianIntervalSeconds={windowsGuardian.repeat_interval_seconds ?? 45}
+            windowsGuardianQuietNow={windowsGuardian.quiet_hours_now ?? false}
+            onToggleWindowsGuardian={() => void toggleWindowsGuardian()}
+            onToggleWindowsGuardianQuietHours={() => void toggleWindowsGuardianQuietHours()}
+            onCycleWindowsGuardianInterval={() => void cycleWindowsGuardianInterval()}
           />
         </div>
 
@@ -820,6 +916,36 @@ export const App: React.FC = () => {
             }}
           />
         </section>
+
+        <AnimatePresence>
+          {windowsGuardianAlert && (
+            <motion.aside
+              key={windowsGuardianAlert.id}
+              initial={{ opacity: 0, y: 22, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 12, scale: 0.98 }}
+              transition={{ type: 'spring', stiffness: 300, damping: 28 }}
+              className="guardian-alert-toast"
+              role="alert"
+              aria-live="assertive"
+            >
+              <div className="guardian-alert-topline">
+                <span className="guardian-alert-sigil"><AlertTriangle size={14} /></span>
+                <span>VIGÍA JARVIS · {windowsGuardianAlert.source}</span>
+                <button type="button" onClick={() => setWindowsGuardianAlert(null)} aria-label="Cerrar aviso">
+                  <X size={15} />
+                </button>
+              </div>
+              <h3>{windowsGuardianAlert.title}</h3>
+              {windowsGuardianAlert.body && <p className="guardian-alert-body">{windowsGuardianAlert.body}</p>}
+              <p className="guardian-alert-advice">{windowsGuardianAlert.advice}</p>
+              <div className="guardian-alert-footer">
+                <span>3 avisos calmados · no ejecuta acciones</span>
+                <button type="button" onClick={() => setWindowsGuardianAlert(null)}>Ya lo vi</button>
+              </div>
+            </motion.aside>
+          )}
+        </AnimatePresence>
       </motion.main>
     </div>
   );
