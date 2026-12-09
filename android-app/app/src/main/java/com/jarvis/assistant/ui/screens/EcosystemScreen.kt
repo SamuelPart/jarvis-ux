@@ -1,9 +1,8 @@
 package com.jarvis.assistant.ui.screens
 
-import android.graphics.Bitmap
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,9 +19,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CloudQueue
 import androidx.compose.material.icons.outlined.DesktopWindows
-import androidx.compose.material.icons.outlined.QrCode2
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Smartphone
+import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -38,39 +39,50 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import com.google.zxing.BarcodeFormat
-import com.google.zxing.qrcode.QRCodeWriter
 import com.jarvis.assistant.data.ConnectedDeviceDto
 import com.jarvis.assistant.ui.theme.JarvisPalette
 
 @Composable
 fun EcosystemScreen(
+    lanPcIp: String,
+    lanPin: String,
+    lanPcName: String,
+    isLanPaired: Boolean,
     supabaseUrl: String,
     supabaseAnonKey: String,
     authenticatedEmail: String,
     deviceKey: String,
     devices: List<ConnectedDeviceDto>,
     statusMessage: String,
+    onPairWifi: (ip: String, pin: String) -> Unit,
+    onUnpairWifi: () -> Unit,
     onConnectBridge: (url: String, anonKey: String, email: String, password: String) -> Unit,
     onApplyScannedQr: (String) -> Unit,
     onSignOut: () -> Unit,
     onSendQuickPcTest: (String) -> Unit
 ) {
+    var ipInput by remember(lanPcIp) { mutableStateOf(lanPcIp) }
+    var pinInput by remember(lanPin) { mutableStateOf(lanPin) }
+    var showCloudAdvanced by remember { mutableStateOf(false) }
+
     var urlInput by remember(supabaseUrl) { mutableStateOf(supabaseUrl) }
     var keyInput by remember(supabaseAnonKey) { mutableStateOf(supabaseAnonKey) }
     var emailInput by remember { mutableStateOf("") }
     var passwordInput by remember { mutableStateOf("") }
-    var qrPayloadInput by remember { mutableStateOf("") }
-    var showQrCard by remember { mutableStateOf(false) }
 
-    val windowsNode = devices.firstOrNull { it.platform == "WINDOWS" }
-
-    val qrBitmap = remember(urlInput, deviceKey, showQrCard) {
-        if (!showQrCard) null
-        else generatePairingQrBitmap("jarvis://pair?device=$deviceKey&bridge=$urlInput")
+    val windowsCloudNode = devices.firstOrNull { it.platform == "WINDOWS" }
+    val pcOnline = isLanPaired || windowsCloudNode?.isOnline == true
+    val pcTitle = when {
+        isLanPaired && lanPcName.isNotBlank() -> lanPcName
+        windowsCloudNode != null -> windowsCloudNode.deviceName
+        else -> "Tu PC Windows"
+    }
+    val pcSubtitle = when {
+        isLanPaired -> "Wi-Fi Directo · $lanPcIp"
+        windowsCloudNode?.isOnline == true -> "Nube Realtime Activa"
+        else -> "Sin vincular aún"
     }
 
     Column(
@@ -80,228 +92,101 @@ fun EcosystemScreen(
             .padding(horizontal = 20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Connected Ecosystem Spatial Glass Cards (Android + Windows)
+        // 1. Live Device Status Pair (Android + Windows)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             DeviceStatusCard(
-                title = "Este Android",
+                title = "Este Celular",
                 subtitle = deviceKey,
                 isOnline = true,
                 isWindows = false,
                 modifier = Modifier.weight(1f)
             )
             DeviceStatusCard(
-                title = windowsNode?.deviceName ?: "Windows 11 PC",
-                subtitle = if (windowsNode?.isOnline == true) "Realtime Activo" else "Esperando vínculo",
-                isOnline = windowsNode?.isOnline == true,
+                title = pcTitle,
+                subtitle = pcSubtitle,
+                isOnline = pcOnline,
                 isWindows = true,
                 modifier = Modifier.weight(1f)
             )
         }
 
-        // Quick Remote PC Trigger Card
+        // 2. PRIMARY 1-STEP SMART-TV STYLE WI-FI PAIRING CARD (Zero Accounts!)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
+                .clip(RoundedCornerShape(22.dp))
                 .background(JarvisPalette.FrostedGlass)
-                .border(1.dp, JarvisPalette.TitaniumHairline, RoundedCornerShape(20.dp))
-                .padding(16.dp),
+                .border(1.dp, JarvisPalette.TitaniumHairline, RoundedCornerShape(22.dp))
+                .padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    text = "ACCIONES DIRECTAS HACIA WINDOWS",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = JarvisPalette.LuminousSilver
+                Icon(
+                    imageVector = Icons.Outlined.Wifi,
+                    contentDescription = null,
+                    tint = JarvisPalette.PolestarAmber,
+                    modifier = Modifier.size(18.dp)
                 )
-                Button(
-                    onClick = { showQrCard = !showQrCard },
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = JarvisPalette.FrostedGlassElevated,
-                        contentColor = JarvisPalette.AlabasterPrimary
-                    )
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.QrCode2,
-                        contentDescription = null,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(if (showQrCard) "Ocultar QR" else "Código QR", style = MaterialTheme.typography.labelSmall)
-                }
+                Text(
+                    text = "VINCULACIÓN RÁPIDA EN 1 PASO (MISMO WI-FI)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = JarvisPalette.AlabasterPrimary
+                )
             }
 
-            if (showQrCard && qrBitmap != null) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(JarvisPalette.ObsidianBase)
-                        .border(1.dp, JarvisPalette.TitaniumHairline, RoundedCornerShape(14.dp))
-                        .padding(12.dp)
-                ) {
-                    Image(
-                        bitmap = qrBitmap.asImageBitmap(),
-                        contentDescription = "Código QR de vinculación JARVIS",
-                        modifier = Modifier
-                            .size(92.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Text(
-                        text = "Escanea este código desde la isla flotante de Windows o pega abajo el payload QR de tu PC.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = JarvisPalette.TitaniumSecondary
-                    )
-                }
+            if (isLanPaired) {
+                Text(
+                    text = "Conectado con $pcTitle ($lanPcIp). Ya puedes pedirle cosas a tu PC desde aquí o pedirle a tu PC que ponga alarmas en tu celular.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = JarvisPalette.TitaniumSecondary
+                )
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    OutlinedTextField(
-                        value = qrPayloadInput,
-                        onValueChange = { qrPayloadInput = it },
-                        placeholder = {
-                            Text("Pegar payload QR de Windows...", color = JarvisPalette.TitaniumSecondary)
-                        },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = JarvisPalette.LuminousSilver,
-                            unfocusedBorderColor = JarvisPalette.TitaniumHairline,
-                            focusedTextColor = JarvisPalette.AlabasterPrimary,
-                            unfocusedTextColor = JarvisPalette.AlabasterPrimary
-                        ),
-                        modifier = Modifier.weight(1f)
-                    )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
-                        onClick = {
-                            onApplyScannedQr(qrPayloadInput)
-                            qrPayloadInput = ""
-                        },
-                        enabled = qrPayloadInput.isNotBlank(),
+                        onClick = { onSendQuickPcTest("Jarvis, abre YouTube en mi computadora") },
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = JarvisPalette.AlabasterPrimary,
                             contentColor = JarvisPalette.ObsidianBase
-                        )
+                        ),
+                        modifier = Modifier.weight(1f)
                     ) {
-                        Text("Vincular", style = MaterialTheme.typography.labelSmall)
+                        Text("Probar: YouTube en PC", style = MaterialTheme.typography.labelSmall)
                     }
-                }
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = { onSendQuickPcTest("Jarvis, abre YouTube en mi computadora") },
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = JarvisPalette.FrostedGlassElevated,
-                        contentColor = JarvisPalette.AlabasterPrimary
-                    ),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("YouTube en PC", style = MaterialTheme.typography.labelSmall)
-                }
-                Button(
-                    onClick = { onSendQuickPcTest("Abre Chrome en mi PC") },
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = JarvisPalette.FrostedGlassElevated,
-                        contentColor = JarvisPalette.AlabasterPrimary
-                    ),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Chrome en PC", style = MaterialTheme.typography.labelSmall)
-                }
-            }
-        }
-
-        // Supabase Auth & Bridge Credentials Card
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
-                .background(JarvisPalette.FrostedGlass)
-                .border(1.dp, JarvisPalette.TitaniumHairline, RoundedCornerShape(20.dp))
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Text(
-                text = "PUENTE SUPABASE REALTIME (RLS)",
-                style = MaterialTheme.typography.labelSmall,
-                color = JarvisPalette.LuminousSilver
-            )
-
-            OutlinedTextField(
-                value = urlInput,
-                onValueChange = { urlInput = it },
-                placeholder = { Text("https://tu-proyecto.supabase.co", color = JarvisPalette.TitaniumSecondary) },
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = JarvisPalette.LuminousSilver,
-                    unfocusedBorderColor = JarvisPalette.TitaniumHairline,
-                    focusedTextColor = JarvisPalette.AlabasterPrimary,
-                    unfocusedTextColor = JarvisPalette.AlabasterPrimary
-                ),
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            OutlinedTextField(
-                value = keyInput,
-                onValueChange = { keyInput = it },
-                placeholder = { Text("Supabase Anon Public Key", color = JarvisPalette.TitaniumSecondary) },
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                shape = RoundedCornerShape(14.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = JarvisPalette.LuminousSilver,
-                    unfocusedBorderColor = JarvisPalette.TitaniumHairline,
-                    focusedTextColor = JarvisPalette.AlabasterPrimary,
-                    unfocusedTextColor = JarvisPalette.AlabasterPrimary
-                ),
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            if (authenticatedEmail.isNotBlank()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "CONECTADO · $authenticatedEmail",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = JarvisPalette.PolestarAmber
-                    )
                     Button(
-                        onClick = onSignOut,
+                        onClick = onUnpairWifi,
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = JarvisPalette.GraphiteSurface,
-                            contentColor = JarvisPalette.AlabasterPrimary
+                            contentColor = JarvisPalette.TitaniumSecondary
                         )
                     ) {
-                        Text("Desvincular", style = MaterialTheme.typography.labelSmall)
+                        Text("Desconectar", style = MaterialTheme.typography.labelSmall)
                     }
                 }
             } else {
+                Text(
+                    text = "Abre JARVIS en tu computadora Windows → pestaña Ecosistema, y escribe los dos números que aparecen en pantalla (sin crear cuentas ni claves):",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = JarvisPalette.TitaniumSecondary
+                )
+
                 OutlinedTextField(
-                    value = emailInput,
-                    onValueChange = { emailInput = it },
-                    placeholder = { Text("Correo de tu cuenta JARVIS", color = JarvisPalette.TitaniumSecondary) },
+                    value = ipInput,
+                    onValueChange = {
+                        if (it.trim().startsWith("{") || it.trim().startsWith("jarvis://")) {
+                            onApplyScannedQr(it)
+                        } else {
+                            ipInput = it
+                        }
+                    },
+                    label = { Text("1. IP de tu PC (ej. 192.168.1.45)", color = JarvisPalette.TitaniumSecondary) },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
                     colors = OutlinedTextFieldDefaults.colors(
@@ -314,9 +199,102 @@ fun EcosystemScreen(
                 )
 
                 OutlinedTextField(
-                    value = passwordInput,
-                    onValueChange = { passwordInput = it },
-                    placeholder = { Text("Contraseña", color = JarvisPalette.TitaniumSecondary) },
+                    value = pinInput,
+                    onValueChange = { pinInput = it.filter { ch -> ch.isDigit() }.take(6) },
+                    label = { Text("2. Código PIN de 6 dígitos (ej. 482910)", color = JarvisPalette.TitaniumSecondary) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = JarvisPalette.LuminousSilver,
+                        unfocusedBorderColor = JarvisPalette.TitaniumHairline,
+                        focusedTextColor = JarvisPalette.AlabasterPrimary,
+                        unfocusedTextColor = JarvisPalette.AlabasterPrimary
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Button(
+                    onClick = { onPairWifi(ipInput, pinInput) },
+                    enabled = ipInput.isNotBlank() && pinInput.length == 6,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = JarvisPalette.AlabasterPrimary,
+                        contentColor = JarvisPalette.ObsidianBase
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Conectar con mi PC ahora", style = MaterialTheme.typography.titleMedium)
+                }
+            }
+
+            if (statusMessage.isNotBlank()) {
+                Text(
+                    text = statusMessage,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = JarvisPalette.PolestarAmber
+                )
+            }
+        }
+
+        // 3. COLLAPSIBLE OPTIONAL CLOUD MODE (4G/5G Out-of-Home — Hidden by default)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(JarvisPalette.FrostedGlass)
+                .border(1.dp, JarvisPalette.TitaniumHairline, RoundedCornerShape(18.dp))
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { showCloudAdvanced = !showCloudAdvanced },
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Outlined.CloudQueue,
+                        contentDescription = null,
+                        tint = JarvisPalette.TitaniumSecondary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Modo Nube 4G/5G fuera de casa (Opcional · Avanzado)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = JarvisPalette.TitaniumSecondary
+                    )
+                }
+                Icon(
+                    imageVector = Icons.Outlined.ExpandMore,
+                    contentDescription = null,
+                    tint = JarvisPalette.TitaniumSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+
+            if (showCloudAdvanced) {
+                OutlinedTextField(
+                    value = urlInput,
+                    onValueChange = { urlInput = it },
+                    placeholder = { Text("https://tu-proyecto.supabase.co", color = JarvisPalette.TitaniumSecondary) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = JarvisPalette.LuminousSilver,
+                        unfocusedBorderColor = JarvisPalette.TitaniumHairline,
+                        focusedTextColor = JarvisPalette.AlabasterPrimary,
+                        unfocusedTextColor = JarvisPalette.AlabasterPrimary
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                OutlinedTextField(
+                    value = keyInput,
+                    onValueChange = { keyInput = it },
+                    placeholder = { Text("Supabase Anon Public Key", color = JarvisPalette.TitaniumSecondary) },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     shape = RoundedCornerShape(14.dp),
@@ -329,25 +307,72 @@ fun EcosystemScreen(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                Button(
-                    onClick = { onConnectBridge(urlInput, keyInput, emailInput, passwordInput) },
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = JarvisPalette.AlabasterPrimary,
-                        contentColor = JarvisPalette.ObsidianBase
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Sincronizar Ecosistema", style = MaterialTheme.typography.titleMedium)
-                }
-            }
+                if (authenticatedEmail.isNotBlank()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "NUBE ACTIVA · $authenticatedEmail",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = JarvisPalette.PolestarAmber
+                        )
+                        Button(
+                            onClick = onSignOut,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = JarvisPalette.GraphiteSurface,
+                                contentColor = JarvisPalette.AlabasterPrimary
+                            )
+                        ) {
+                            Text("Cerrar nube", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                } else {
+                    OutlinedTextField(
+                        value = emailInput,
+                        onValueChange = { emailInput = it },
+                        placeholder = { Text("Correo Supabase", color = JarvisPalette.TitaniumSecondary) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = JarvisPalette.LuminousSilver,
+                            unfocusedBorderColor = JarvisPalette.TitaniumHairline,
+                            focusedTextColor = JarvisPalette.AlabasterPrimary,
+                            unfocusedTextColor = JarvisPalette.AlabasterPrimary
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
 
-            if (statusMessage.isNotBlank()) {
-                Text(
-                    text = statusMessage,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = JarvisPalette.TitaniumSecondary
-                )
+                    OutlinedTextField(
+                        value = passwordInput,
+                        onValueChange = { passwordInput = it },
+                        placeholder = { Text("Contraseña", color = JarvisPalette.TitaniumSecondary) },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = JarvisPalette.LuminousSilver,
+                            unfocusedBorderColor = JarvisPalette.TitaniumHairline,
+                            focusedTextColor = JarvisPalette.AlabasterPrimary,
+                            unfocusedTextColor = JarvisPalette.AlabasterPrimary
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Button(
+                        onClick = { onConnectBridge(urlInput, keyInput, emailInput, passwordInput) },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = JarvisPalette.FrostedGlassElevated,
+                            contentColor = JarvisPalette.AlabasterPrimary
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Activar Nube Remota", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
             }
         }
 
@@ -393,7 +418,7 @@ private fun DeviceStatusCard(
                 )
                 Spacer(modifier = Modifier.width(5.dp))
                 Text(
-                    text = if (isOnline) "ONLINE" else "OFFLINE",
+                    text = if (isOnline) "LISTO" else "OFFLINE",
                     style = MaterialTheme.typography.labelSmall,
                     color = if (isOnline) JarvisPalette.AlabasterPrimary else JarvisPalette.TitaniumSecondary
                 )
@@ -410,23 +435,4 @@ private fun DeviceStatusCard(
             color = JarvisPalette.TitaniumSecondary
         )
     }
-}
-
-private fun generatePairingQrBitmap(content: String): Bitmap? {
-    return runCatching {
-        val size = 256
-        val matrix = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, size, size)
-        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        for (x in 0 until size) {
-            for (y in 0 until size) {
-                bmp.setPixel(
-                    x,
-                    y,
-                    if (matrix.get(x, y)) android.graphics.Color.parseColor("#0B0C0E")
-                    else android.graphics.Color.parseColor("#F5F5F7")
-                )
-            }
-        }
-        bmp
-    }.getOrNull()
 }

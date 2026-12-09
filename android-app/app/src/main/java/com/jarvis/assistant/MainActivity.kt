@@ -324,12 +324,18 @@ private fun JarvisRootApp(vm: JarvisViewModel = viewModel()) {
 
                 1 -> {
                     EcosystemScreen(
+                        lanPcIp = state.lanPcIp,
+                        lanPin = state.lanPin,
+                        lanPcName = state.lanPcName,
+                        isLanPaired = state.isLanPaired,
                         supabaseUrl = state.supabaseUrl,
                         supabaseAnonKey = state.supabaseAnonKey,
                         authenticatedEmail = state.authenticatedEmail,
                         deviceKey = state.deviceKey,
                         devices = state.connectedDevices,
                         statusMessage = state.bridgeStatusMessage,
+                        onPairWifi = vm::pairWithPcWifi,
+                        onUnpairWifi = vm::unpairPcWifi,
                         onConnectBridge = vm::connectSupabaseBridge,
                         onApplyScannedQr = vm::applyScannedQrPayload,
                         onSignOut = vm::signOutBridge,

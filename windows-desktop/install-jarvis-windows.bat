@@ -31,8 +31,9 @@ if not exist ".venv\Scripts\python.exe" (
 call .venv\Scripts\pip.exe install -q -r requirements.txt
 
 echo.
-echo [3/4] Creando iconos en Escritorio y Menu Inicio de Windows...
+echo [3/4] Creando iconos en Escritorio y habilitando puente Wi-Fi local...
 call .venv\Scripts\python.exe create_shortcuts.py
+netsh advfirewall firewall add rule name="JARVIS Wi-Fi Local Bridge" dir=in action=allow protocol=TCP localport=8765 profile=private >nul 2>&1
 
 echo.
 echo [4/4] Reiniciando motor actualizado y abriendo aplicacion JARVIS...

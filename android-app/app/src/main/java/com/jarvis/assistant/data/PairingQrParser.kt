@@ -37,9 +37,12 @@ object PairingQrParser {
     private val http = OkHttpClient()
 
     data class ParsedQrLink(
-        val supabaseUrl: String,
-        val hostDevice: String,
-        val remoteDeviceId: String
+        val mode: String = "cloud",
+        val lanIp: String = "",
+        val lanPin: String = "",
+        val supabaseUrl: String = "",
+        val hostDevice: String = "Windows PC",
+        val remoteDeviceId: String = ""
     )
 
     fun parsePayload(rawQr: String): ParsedQrLink? {
@@ -47,17 +50,39 @@ object PairingQrParser {
         if (trimmed.startsWith("{")) {
             return runCatching {
                 val obj = json.parseToJsonElement(trimmed).jsonObject
-                ParsedQrLink(
-                    supabaseUrl = obj["supabaseUrl"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                    hostDevice = obj["hostDevice"]?.jsonPrimitive?.contentOrNull ?: "Windows PC",
-                    remoteDeviceId = obj["deviceId"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                )
+                val mode = obj["mode"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                if (mode == "jarvis-lan-direct") {
+                    ParsedQrLink(
+                        mode = "lan",
+                        lanIp = obj["ip"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                        lanPin = obj["pin"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                        hostDevice = obj["host"]?.jsonPrimitive?.contentOrNull ?: "Windows PC"
+                    )
+                } else {
+                    ParsedQrLink(
+                        mode = "cloud",
+                        supabaseUrl = obj["supabaseUrl"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                        hostDevice = obj["hostDevice"]?.jsonPrimitive?.contentOrNull ?: "Windows PC",
+                        remoteDeviceId = obj["deviceId"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    )
+                }
             }.getOrNull()
         }
 
         if (trimmed.startsWith("jarvis://pair")) {
             val uri = android.net.Uri.parse(trimmed)
+            val ip = uri.getQueryParameter("ip").orEmpty()
+            val pin = uri.getQueryParameter("pin").orEmpty()
+            if (ip.isNotBlank() && pin.isNotBlank()) {
+                return ParsedQrLink(
+                    mode = "lan",
+                    lanIp = ip,
+                    lanPin = pin,
+                    hostDevice = uri.getQueryParameter("host") ?: "Windows PC"
+                )
+            }
             return ParsedQrLink(
+                mode = "cloud",
                 supabaseUrl = uri.getQueryParameter("bridge").orEmpty(),
                 hostDevice = uri.getQueryParameter("host") ?: "Windows PC",
                 remoteDeviceId = uri.getQueryParameter("device").orEmpty()

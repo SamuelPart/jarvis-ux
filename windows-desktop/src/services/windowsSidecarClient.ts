@@ -34,6 +34,7 @@ export async function fetchWindowsTelemetry(): Promise<SystemTelemetry> {
       power_plugged: Boolean(data.power_plugged ?? true),
       uptime_seconds: Number(data.uptime_seconds ?? 0),
       sidecarOnline: true,
+      lanBridge: data.lan_bridge ?? undefined,
     };
   } catch {
     return {
@@ -79,6 +80,25 @@ export async function executeLocalWindowsCommand(
       ok: true,
       responseText: `Acción local simulada (${commandType}) lista.`,
     };
+  }
+}
+
+export async function queueDirectLanCommandForAndroid(
+  commandType: JarvisCommandType,
+  payload: Record<string, unknown>
+): Promise<boolean> {
+  try {
+    const res = await fetch(`${getSidecarBaseUrl()}/lan/queue-for-android`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        command_type: commandType,
+        payload,
+      }),
+    });
+    return res.ok;
+  } catch {
+    return false;
   }
 }
 

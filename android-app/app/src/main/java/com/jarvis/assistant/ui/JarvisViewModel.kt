@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.jarvis.assistant.ai.FreeLlmRouter
 import com.jarvis.assistant.data.ChatTurnDto
 import com.jarvis.assistant.data.ConnectedDeviceDto
+import com.jarvis.assistant.data.DirectLanBridge
 import com.jarvis.assistant.data.JarvisCoreState
 import com.jarvis.assistant.data.LlmProviderId
 import com.jarvis.assistant.data.ProviderSlotConfig
@@ -13,11 +14,13 @@ import com.jarvis.assistant.data.SecureKeyVault
 import com.jarvis.assistant.data.SupabaseRealtimeRepository
 import com.jarvis.assistant.platform.AndroidActionExecutor
 import com.jarvis.assistant.platform.AndroidVoiceEngine
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 
@@ -33,6 +36,10 @@ data class JarvisUiState(
     val latencyMs: Long? = null,
     val failoverNotice: String = "",
     val providerSlots: List<ProviderSlotConfig> = emptyList(),
+    val lanPcIp: String = "",
+    val lanPin: String = "",
+    val lanPcName: String = "",
+    val isLanPaired: Boolean = false,
     val supabaseUrl: String = "",
     val supabaseAnonKey: String = "",
     val authenticatedEmail: String = "",
@@ -48,6 +55,8 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     private var chatHistory: List<ChatTurnDto> = vault.loadConversationHistory(storageJson)
     private var userFacts: List<String> = vault.loadUserFacts(storageJson)
     private val llmRouter = FreeLlmRouter()
+    private val lanBridge = DirectLanBridge(vault)
+    private var lanPollJob: Job? = null
     private val supabaseRepo = SupabaseRealtimeRepository(vault)
     private val actionExecutor = AndroidActionExecutor(application)
 
@@ -56,6 +65,10 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             conversationTurns = chatHistory,
             factsCount = userFacts.size,
             providerSlots = vault.loadProviderSlots(),
+            lanPcIp = vault.lanPcIp,
+            lanPin = vault.lanPin,
+            lanPcName = vault.lanPcName,
+            isLanPaired = lanBridge.isPaired(),
             supabaseUrl = vault.supabaseUrl,
             supabaseAnonKey = vault.supabaseAnonKey,
             authenticatedEmail = vault.supabaseUserEmail,
@@ -88,6 +101,9 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     )
 
     init {
+        if (lanBridge.isPaired()) {
+            startLanBackgroundPoller()
+        }
         if (supabaseRepo.isAuthenticated()) {
             connectRealtimeEcosystem()
         }
@@ -142,20 +158,32 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             val finalSpoken: String
             if (intent.executionScope == "REMOTE" && intent.targetDevice == "WINDOWS") {
                 _uiState.update { it.copy(coreState = JarvisCoreState.REMOTE_SYNC) }
-                val remoteRes = supabaseRepo.dispatchCommandToWindows(
-                    commandType = intent.commandType,
-                    payload = intent.payload,
-                    providerName = decision.providerName,
-                    latencyMs = decision.latencyMs
-                )
 
-                finalSpoken = remoteRes.fold(
-                    onSuccess = { intent.spokenReply },
-                    onFailure = { err -> "${intent.spokenReply} (${err.message})" }
-                )
+                val lanSent = if (lanBridge.isPaired()) {
+                    lanBridge.sendCommandToPc(intent.commandType, intent.payload)
+                } else null
+
+                finalSpoken = if (lanSent != null && lanSent.isSuccess) {
+                    intent.spokenReply
+                } else if (supabaseRepo.isAuthenticated()) {
+                    val remoteRes = supabaseRepo.dispatchCommandToWindows(
+                        commandType = intent.commandType,
+                        payload = intent.payload,
+                        providerName = decision.providerName,
+                        latencyMs = decision.latencyMs
+                    )
+                    remoteRes.fold(
+                        onSuccess = { intent.spokenReply },
+                        onFailure = { err -> "${intent.spokenReply} (${err.message})" }
+                    )
+                } else {
+                    val reason = lanSent?.exceptionOrNull()?.message
+                        ?: "Vincula primero tu PC con el código PIN de 6 dígitos en la pestaña Ecosistema."
+                    "Aún no estoy conectado a tu PC. $reason"
+                }
 
                 _uiState.update { it.copy(assistantReply = finalSpoken) }
-                delay(550)
+                delay(400)
                 voiceEngine.speak(finalSpoken)
             } else if (intent.executionScope == "LOCAL") {
                 val localStatus = actionExecutor.executeLocalAction(intent.commandType, intent.payload)
@@ -266,8 +294,75 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun pairWithPcWifi(ip: String, pin: String) {
+        actionExecutor.performPrecisionHapticTick(strong = true)
+        _uiState.update { it.copy(bridgeStatusMessage = "Conectando por Wi-Fi con $ip...") }
+        viewModelScope.launch {
+            val res = lanBridge.pairWithPc(ip, pin)
+            res.fold(
+                onSuccess = { hostName ->
+                    _uiState.update {
+                        it.copy(
+                            lanPcIp = vault.lanPcIp,
+                            lanPin = vault.lanPin,
+                            lanPcName = hostName,
+                            isLanPaired = true,
+                            bridgeStatusMessage = "¡Vinculado con $hostName! Ya puedes hablar entre tu celular y tu PC."
+                        )
+                    }
+                    startLanBackgroundPoller()
+                },
+                onFailure = { err ->
+                    _uiState.update {
+                        it.copy(bridgeStatusMessage = err.message ?: "No se pudo conectar.")
+                    }
+                }
+            )
+        }
+    }
+
+    fun unpairPcWifi() {
+        actionExecutor.performPrecisionHapticTick()
+        lanPollJob?.cancel()
+        lanBridge.unpair()
+        _uiState.update {
+            it.copy(
+                lanPcIp = "",
+                lanPin = "",
+                lanPcName = "",
+                isLanPaired = false,
+                bridgeStatusMessage = "Vínculo Wi-Fi desconectado."
+            )
+        }
+    }
+
+    private fun startLanBackgroundPoller() {
+        lanPollJob?.cancel()
+        lanPollJob = viewModelScope.launch {
+            while (isActive && lanBridge.isPaired()) {
+                val pending = lanBridge.pollCommandsFromPc()
+                for (cmd in pending) {
+                    _uiState.update { it.copy(coreState = JarvisCoreState.REMOTE_SYNC) }
+                    val outcome = actionExecutor.executeLocalAction(cmd.command_type, cmd.payload)
+                    _uiState.update {
+                        it.copy(
+                            assistantReply = "Orden desde PC: $outcome",
+                            coreState = JarvisCoreState.SPEAKING
+                        )
+                    }
+                    voiceEngine.speak(outcome)
+                }
+                delay(2400)
+            }
+        }
+    }
+
     fun applyScannedQrPayload(rawQr: String) {
         val parsed = com.jarvis.assistant.data.PairingQrParser.parsePayload(rawQr) ?: return
+        if (parsed.mode == "lan" && parsed.lanIp.isNotBlank() && parsed.lanPin.isNotBlank()) {
+            pairWithPcWifi(parsed.lanIp, parsed.lanPin)
+            return
+        }
         if (parsed.supabaseUrl.startsWith("https://")) {
             vault.supabaseUrl = parsed.supabaseUrl
             _uiState.update {

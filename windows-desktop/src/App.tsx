@@ -47,6 +47,7 @@ import {
 import {
   executeLocalWindowsCommand,
   fetchWindowsTelemetry,
+  queueDirectLanCommandForAndroid,
   speakWithEdgeTts,
 } from './services/windowsSidecarClient';
 import { SupabaseRealtimeBridge } from './services/supabaseBridge';
@@ -317,6 +318,30 @@ export const App: React.FC = () => {
         setRemoteDirection('WINDOWS_TO_ANDROID');
         setCoreState('remote_sync');
 
+        // 1. Always push instantaneously to Zero-Config Wi-Fi PIN Queue (works with zero accounts!)
+        const lanQueued = await queueDirectLanCommandForAndroid(
+          intent.command_type,
+          intent.payload
+        );
+        if (lanQueued) {
+          setRecentCommands((prev) =>
+            [
+              {
+                id: `lan-${Date.now()}`,
+                user_id: 'lan-direct',
+                source_device: 'WINDOWS' as const,
+                target_device: 'ANDROID' as const,
+                command_type: intent.command_type,
+                payload_json: intent.payload,
+                status: 'DELIVERED' as const,
+                created_at: new Date().toISOString(),
+              },
+              ...prev,
+            ].slice(0, 8)
+          );
+        }
+
+        // 2. Also push via Cloud Supabase Realtime if user enabled outside-home mode
         if (bridgeRef.current?.isConfigured() && userId) {
           const inserted = await bridgeRef.current.dispatchRemoteCommand({
             userId,

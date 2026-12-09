@@ -18,6 +18,8 @@ import mimetypes
 import os
 from pathlib import Path
 import platform
+import secrets
+import socket
 import ssl
 import subprocess
 import sys
@@ -26,7 +28,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import webbrowser
-from typing import Any, Dict
+from typing import Any, Dict, List
 
 try:
     import psutil  # Optional: used on Linux/macOS or if wheel is installed
@@ -41,6 +43,64 @@ except Exception:
     HAS_EDGE_TTS = False
 
 BOOT_TIMESTAMP = time.time()
+
+# ---------------------------------------------------------------------------
+# Zero-Config Instant Wi-Fi Pairing State (6-Digit PIN — No Supabase Needed!)
+# ---------------------------------------------------------------------------
+PAIRING_CONFIG_PATH = Path(__file__).resolve().parent / ".jarvis_lan_pair.json"
+
+
+def _load_or_create_pin() -> str:
+    if PAIRING_CONFIG_PATH.exists():
+        try:
+            saved = json.loads(PAIRING_CONFIG_PATH.read_text(encoding="utf-8"))
+            pin = str(saved.get("pin", "")).strip()
+            if len(pin) == 6 and pin.isdigit():
+                return pin
+        except Exception:
+            pass
+    pin = f"{secrets.randbelow(900000) + 100000}"
+    try:
+        PAIRING_CONFIG_PATH.write_text(json.dumps({"pin": pin}), encoding="utf-8")
+    except Exception:
+        pass
+    return pin
+
+
+PAIRING_PIN: str = _load_or_create_pin()
+PENDING_ANDROID_QUEUE: List[Dict[str, Any]] = []
+PAIRED_ANDROID_INFO: Dict[str, Any] = {"device_name": None, "last_seen": 0.0}
+
+
+def get_lan_ip() -> str:
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("8.8.8.8", 80))
+            return str(s.getsockname()[0])
+    except Exception:
+        return "127.0.0.1"
+
+
+def get_lan_pairing_status() -> Dict[str, Any]:
+    now = time.time()
+    android_online = bool(PAIRED_ANDROID_INFO["device_name"]) and (now - float(PAIRED_ANDROID_INFO["last_seen"])) < 25.0
+    port = int(os.environ.get("JARVIS_SIDECAR_PORT", "8765"))
+    lan_ip = get_lan_ip()
+    return {
+        "lan_ip": lan_ip,
+        "port": port,
+        "pin": PAIRING_PIN,
+        "qr_payload": json.dumps({
+            "v": 2,
+            "mode": "jarvis-lan-direct",
+            "ip": lan_ip,
+            "port": port,
+            "pin": PAIRING_PIN,
+            "host": platform.node() or "Windows-PC",
+        }),
+        "android_connected": android_online,
+        "android_device_name": PAIRED_ANDROID_INFO["device_name"] or "Celular Android",
+    }
 
 # Curated allowlist of safe Windows desktop applications
 SAFE_WINDOWS_APPS: Dict[str, str] = {
@@ -440,6 +500,7 @@ STATUS_TEXT = {
     200: "OK",
     204: "No Content",
     400: "Bad Request",
+    403: "Forbidden",
     404: "Not Found",
     500: "Internal Server Error",
 }
@@ -508,6 +569,15 @@ async def _handle_client(reader: asyncio.StreamReader, writer: asyncio.StreamWri
         raw_path = request_line[1].split("?", 1)[0]
         # Normalize optional `/sidecar` prefix so compiled UI & dev UI share one backend seamlessly
         path = raw_path[8:] if raw_path.startswith("/sidecar/") else raw_path
+        peer = writer.get_extra_info("peername")
+        client_ip = str(peer[0]) if isinstance(peer, tuple) and peer else "127.0.0.1"
+        is_loopback = client_ip in ("127.0.0.1", "::1", "localhost")
+
+        # Non-PIN endpoints are strictly restricted to local loopback on this PC
+        if not is_loopback and not path.startswith("/lan/"):
+            writer.write(_build_http_response(403, {"ok": False, "detail": "Solo permitido vía puente PIN /lan/*"}))
+            await writer.drain()
+            return
 
         content_length = 0
         for line in lines[1:]:
@@ -529,7 +599,62 @@ async def _handle_client(reader: asyncio.StreamReader, writer: asyncio.StreamWri
                 {"status": "online", "service": "jarvis-windows-sidecar", "telemetry": collect_system_telemetry()},
             )
         elif method == "GET" and path == "/telemetry":
-            resp = _build_http_response(200, collect_system_telemetry())
+            snap = collect_system_telemetry()
+            snap["lan_bridge"] = get_lan_pairing_status()
+            resp = _build_http_response(200, snap)
+        elif method == "GET" and path == "/lan/info":
+            resp = _build_http_response(200, get_lan_pairing_status())
+        elif method == "POST" and path == "/lan/pair":
+            data = json.loads(body_raw.decode("utf-8") or "{}")
+            pin = str(data.get("pin", "")).strip()
+            if pin != PAIRING_PIN:
+                resp = _build_http_response(403, {"ok": False, "error": "Código PIN incorrecto."})
+            else:
+                PAIRED_ANDROID_INFO["device_name"] = str(data.get("device_name", "Android"))
+                PAIRED_ANDROID_INFO["last_seen"] = time.time()
+                resp = _build_http_response(
+                    200,
+                    {
+                        "ok": True,
+                        "host_name": platform.node() or "Windows-11-PC",
+                        "message": "Vinculación directa completada.",
+                    },
+                )
+        elif method == "POST" and path == "/lan/command-to-pc":
+            data = json.loads(body_raw.decode("utf-8") or "{}")
+            pin = str(data.get("pin", "")).strip()
+            if pin != PAIRING_PIN:
+                resp = _build_http_response(403, {"ok": False, "error": "PIN inválido."})
+            else:
+                PAIRED_ANDROID_INFO["device_name"] = str(data.get("device_name", PAIRED_ANDROID_INFO["device_name"] or "Android"))
+                PAIRED_ANDROID_INFO["last_seen"] = time.time()
+                status_code, result = await handle_execute(data)
+                resp = _build_http_response(status_code, result)
+        elif method == "POST" and path == "/lan/queue-for-android":
+            data = json.loads(body_raw.decode("utf-8") or "{}")
+            cmd_item = {
+                "id": f"lan-{int(time.time() * 1000)}",
+                "command_type": str(data.get("command_type", "SPEAK_TEXT")),
+                "payload": data.get("payload") if isinstance(data.get("payload"), dict) else {},
+                "created_at": time.time(),
+            }
+            PENDING_ANDROID_QUEUE.append(cmd_item)
+            del PENDING_ANDROID_QUEUE[:-20]
+            resp = _build_http_response(200, {"ok": True, "queued": cmd_item})
+        elif method == "GET" and path == "/lan/poll-android":
+            # Read query param ?pin=XXXXXX&device=...
+            raw_query = request_line[1].split("?", 1)[1] if "?" in request_line[1] else ""
+            q = urllib.parse.parse_qs(raw_query)
+            pin = (q.get("pin") or [""])[0].strip()
+            dev_name = (q.get("device") or ["Android"])[0].strip()
+            if pin != PAIRING_PIN:
+                resp = _build_http_response(403, {"ok": False, "error": "PIN inválido."})
+            else:
+                PAIRED_ANDROID_INFO["device_name"] = dev_name
+                PAIRED_ANDROID_INFO["last_seen"] = time.time()
+                items = list(PENDING_ANDROID_QUEUE)
+                PENDING_ANDROID_QUEUE.clear()
+                resp = _build_http_response(200, {"ok": True, "commands": items})
         elif method == "POST" and path == "/tts":
             data = json.loads(body_raw.decode("utf-8") or "{}")
             result = await handle_tts(data)
@@ -573,8 +698,9 @@ async def run_server() -> None:
         _win32_cpu_percent()
 
     port = int(os.environ.get("JARVIS_SIDECAR_PORT", "8765"))
-    server = await asyncio.start_server(_handle_client, host="127.0.0.1", port=port)
-    print(f"JARVIS Windows Native Sidecar activo en http://127.0.0.1:{port} (Python {platform.python_version()})")
+    # Bind 0.0.0.0 so paired Android phones on the same Wi-Fi can connect via 6-digit PIN
+    server = await asyncio.start_server(_handle_client, host="0.0.0.0", port=port)
+    print(f"JARVIS Windows Native Sidecar activo en http://127.0.0.1:{port} | LAN {get_lan_ip()}:{port} | PIN: {PAIRING_PIN}")
     print(f"Capacidades: edge-tts={'ACTIVO' if HAS_EDGE_TTS else 'FALLBACK SISTEMA'} | Win32 API={'ACTIVO' if sys.platform == 'win32' else 'LINUX SANDBOX'}")
     async with server:
         await server.serve_forever()

@@ -100,6 +100,15 @@ export interface ConnectedDeviceRecord {
   last_seen_at: string;
 }
 
+export interface LanPairingStatus {
+  lan_ip: string;
+  port: number;
+  pin: string;
+  qr_payload: string;
+  android_connected: boolean;
+  android_device_name: string;
+}
+
 export interface SystemTelemetry {
   hostname: string;
   os: string;
@@ -111,4 +120,5 @@ export interface SystemTelemetry {
   power_plugged: boolean;
   uptime_seconds: number;
   sidecarOnline: boolean;
+  lanBridge?: LanPairingStatus;
 }

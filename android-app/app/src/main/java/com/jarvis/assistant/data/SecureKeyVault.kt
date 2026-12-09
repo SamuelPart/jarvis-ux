@@ -69,6 +69,18 @@ class SecureKeyVault(context: Context) {
         get() = prefs.getString("supabase_user_email", "") ?: ""
         set(value) = prefs.edit().putString("supabase_user_email", value).apply()
 
+    var lanPcIp: String
+        get() = prefs.getString("jarvis_lan_pc_ip", "") ?: ""
+        set(value) = prefs.edit().putString("jarvis_lan_pc_ip", value.trim()).apply()
+
+    var lanPin: String
+        get() = prefs.getString("jarvis_lan_pin", "") ?: ""
+        set(value) = prefs.edit().putString("jarvis_lan_pin", value.trim()).apply()
+
+    var lanPcName: String
+        get() = prefs.getString("jarvis_lan_pc_name", "") ?: ""
+        set(value) = prefs.edit().putString("jarvis_lan_pc_name", value.trim()).apply()
+
     val deviceKey: String
         get() {
             val existing = prefs.getString("jarvis_android_device_key", null)
