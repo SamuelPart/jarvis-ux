@@ -33,6 +33,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -124,6 +125,8 @@ class JarvisWakeWordService : Service() {
 
         acquirePartialWakeLock()
         initTts()
+        startLanSentinel()
+        startCloudSentinel()
 
         vault.alwaysListeningWakeWord = true
         _isRunning.value = true
@@ -182,6 +185,67 @@ class JarvisWakeWordService : Service() {
                         scheduleNextListenCycle(500L)
                     }
                 })
+            }
+        }
+    }
+
+    /**
+     * 24/7 Cloud Sentinel: keeps the Supabase Realtime channel alive from the foreground service so
+     * Windows → Android orders also arrive with the app closed or the screen off (outside home).
+     * Incoming work is deduplicated process-wide so the app UI (if open) and this sentinel never double-run.
+     */
+    private fun startCloudSentinel() {
+        if (!supabaseRepo.isAuthenticated()) return
+        supabaseRepo.connectRealtimeStream(
+            onWindowsConfirmation = { confirmationText, commandId ->
+                if (!SupabaseRealtimeRepository.tryClaimConfirmation(commandId)) {
+                    return@connectRealtimeStream // The app UI already announced it
+                }
+                isSpeakingOrProcessing = true
+                _lastBackgroundReply.value = confirmationText
+                speakAndResume(confirmationText)
+            },
+            onIncomingAndroidCommand = { cmd ->
+                if (!SupabaseRealtimeRepository.tryClaimIncomingCommand(cmd.id)) {
+                    return@connectRealtimeStream // The app UI already executed it
+                }
+                isSpeakingOrProcessing = true
+                destroyRecognizer() // Free the mic so the sentinel's TTS doesn't get echoed back
+                val outcome = actionExecutor.executeLocalAction(cmd.commandType, cmd.payloadJson)
+                cmd.id?.let { commandId ->
+                    serviceScope.launch(Dispatchers.IO) {
+                        supabaseRepo.markCommandCompleted(commandId, outcome)
+                    }
+                }
+                _lastBackgroundReply.value = "PC: $outcome"
+                updateNotification("Orden de tu PC ejecutada: $outcome")
+                speakAndResume("Listo. $outcome")
+            }
+        )
+    }
+
+    /**
+     * 24/7 LAN Sentinel: drains the PC → Android command queue straight from the wake-word foreground
+     * service, so orders like "abre TikTok en mi celular" run even with the screen off and the app closed.
+     * (The app's own poller is cancelled when the ViewModel dies; this one is not.)
+     */
+    private fun startLanSentinel() {
+        serviceScope.launch {
+            while (isActive && _isRunning.value) {
+                runCatching {
+                    if (lanBridge.isPaired()) {
+                        val pending = lanBridge.pollCommandsFromPc()
+                        for (cmd in pending) {
+                            isSpeakingOrProcessing = true
+                            destroyRecognizer() // Free the mic so the sentinel's TTS doesn't get echoed back
+                            val outcome = actionExecutor.executeLocalAction(cmd.command_type, cmd.payload)
+                            _lastBackgroundReply.value = "PC: $outcome"
+                            updateNotification("Orden de tu PC ejecutada: $outcome")
+                            speakAndResume("Listo. $outcome")
+                        }
+                    }
+                }
+                delay(2600)
             }
         }
     }
@@ -460,6 +524,9 @@ class JarvisWakeWordService : Service() {
         runCatching {
             tts?.stop()
             tts?.shutdown()
+        }
+        runCatching {
+            supabaseRepo.disconnectRealtime()
         }
         runCatching {
             if (wakeLock?.isHeld == true) wakeLock?.release()

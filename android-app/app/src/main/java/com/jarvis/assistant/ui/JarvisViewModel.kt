@@ -446,7 +446,10 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         }
 
         supabaseRepo.connectRealtimeStream(
-            onWindowsConfirmation = { confirmationText ->
+            onWindowsConfirmation = { confirmationText, commandId ->
+                if (!SupabaseRealtimeRepository.tryClaimConfirmation(commandId)) {
+                    return@connectRealtimeStream // Already announced by the 24/7 wake-word sentinel
+                }
                 viewModelScope.launch {
                     _uiState.update {
                         it.copy(
@@ -458,6 +461,9 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                 }
             },
             onIncomingAndroidCommand = { cmd ->
+                if (!SupabaseRealtimeRepository.tryClaimIncomingCommand(cmd.id)) {
+                    return@connectRealtimeStream // Already executed by the 24/7 wake-word sentinel
+                }
                 viewModelScope.launch {
                     val outcome = actionExecutor.executeLocalAction(cmd.commandType, cmd.payloadJson)
                     cmd.id?.let { supabaseRepo.markCommandCompleted(it, outcome) }

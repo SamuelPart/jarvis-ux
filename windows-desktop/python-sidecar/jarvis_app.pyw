@@ -73,6 +73,7 @@ def main() -> None:
                 f"--user-data-dir={profile_dir}",
                 "--no-first-run",
                 "--no-default-browser-check",
+                "--use-fake-ui-for-media-stream",  # Auto-grant mic permission: 24/7 "Jarvis" wake-word (Edge/Chrome never shows the getUserMedia prompt)
             ],
             creationflags=0x08000000 if sys.platform == "win32" else 0,
         )

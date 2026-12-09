@@ -209,6 +209,11 @@ class JarvisHandsAccessibilityService : AccessibilityService() {
                     "Tu versión de Android requiere Android 9+ para capturas directas."
                 }
             }
+            "close", "cerrar" -> {
+                // Android has no direct "close window" global action; Back dismisses the foreground screen/app
+                performGlobalAction(GLOBAL_ACTION_BACK)
+                "Cerré la pantalla/app actual."
+            }
             "lock", "bloquear" -> {
                 if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
                     performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN)

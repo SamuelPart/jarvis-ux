@@ -131,4 +131,30 @@ git push origin v1.0.0
 ## 5. Privacidad y Seguridad
 - **Cero intermediarios de IA:** Las peticiones de voz e inferencia viajan directamente desde tu dispositivo hacia los endpoints oficiales HTTPS del proveedor que elegiste con tu propia clave (BYOK).
 - **Aislamiento RLS en Supabase:** Todas las tablas exigen `auth.uid() = user_id` en políticas `SELECT`, `INSERT`, `UPDATE` y `DELETE`.
-- **Guardarraíles de ejecución en PC:** El sidecar de Windows valida estrictamente una lista blanca de `command_type` (`OPEN_URL`, `OPEN_APP`, `TYPE_TEXT`, `MEDIA_CONTROL`, `SET_VOLUME`, `SYSTEM_POWER`, `GET_TELEMETRY`) evitando inyección arbitraria de shell.
+- **Guardarraíles de ejecución en PC:** El sidecar de Windows valida estrictamente una lista blanca de `command_type` (`OPEN_URL`, `OPEN_APP`, `TYPE_TEXT`, `SCREEN_TAP`, `SCREEN_SWIPE`, `SYSTEM_NAV`, `READ_SCREEN`, `MEDIA_CONTROL`, `SET_VOLUME`, `SYSTEM_POWER`, `GET_TELEMETRY`) evitando inyección arbitraria de shell. El emparejamiento Wi-Fi exige PIN de 6 dígitos y las rutas `/execute` sensibles solo aceptan tráfico desde loopback o vía el puente autenticado `/lan/*`.
+- **Accesibilidad declarada (Android):** El servicio `JarvisHandsAccessibilityService` se autodescribe como asistente de accesibilidad (sin filtrado de paquete, sin robo de contenido fuera de pantalla); el usuario puede revocar el permiso en Ajustes en cualquier momento.
+
+---
+
+## 6. Control Autónomo 24/7 y Vinculación Wi-Fi (Paridad Total Android ↔ Windows)
+
+Ambos dispositivos ofrecen **exactamente las mismas capacidades**, ejecutables **en el propio dispositivo o remotamente** ("Jarvis, haz clic en Suscribirme en mi PC" / "Jarvis, abre TikTok en mi celular"):
+
+| Capacidad | Android | Windows 11 |
+| :--- | :--- | :--- |
+| Toque / clic real | `SCREEN_TAP` vía `AccessibilityService` (por texto de botón o coordenadas) | `SCREEN_TAP` vía UI Automation (`System.Windows.Automation`) o Win32 `mouse_event` |
+| Deslizar / scroll | `SCREEN_SWIPE` vía gestos Accessibility | `SCREEN_SWIPE` vía rueda Win32 `mouse_event` |
+| Escribir + Enviar | `TYPE_TEXT` + acción submit (Enter) | `TYPE_TEXT` Unicode Win32 + `VK_RETURN` |
+| Botones del sistema | `SYSTEM_NAV`: back / home / recents / notifications / quick_settings / screenshot / close / lock | `SYSTEM_NAV`: Alt+← / Win+D / Win+Tab / Win+N / Win+A / Win+PrtScr / Alt+F4 / LockWorkStation |
+| Leer pantalla | `READ_SCREEN` (textos visibles vía AccessibilityNodeInfo) | `READ_SCREEN` (ventana activa vía Win32) |
+| Voz 24/7 ("Jarvis") | Foreground Microphone Service + WakeLock parcial + `JarvisBootReceiver` (pantalla apagada, otras apps, reinicio del teléfono) | Bucle de reconocimiento continuo Edge Web Speech + auto-arranque en Inicio de sesión (acceso directo Startup) + `--use-fake-ui-for-media-stream` (mic siempre concedido) |
+| Control remoto PC→Android | LAN `poll-android` o Realtime, ejecutado por el propio servicio de voz 24/7 (pantalla apagada) | — |
+| Control remoto Android→PC | Ejecutado por el sidecar Python sin necesidad de abrir la app | `/lan/command-to-pc` → `handle_execute` (Win32/UIA) |
+
+**Vinculación en 1 paso:** desde el panel **Ecosistema** de cualquiera de las dos apps, ingresa la IP Wi-Fi del PC + PIN de 6 dígitos (o escanea el QR). No requiere cuentas ni claves. Para uso fuera de casa, conecta ambos dispositivos a tu proyecto Supabase (misma cuenta + RLS) y el puente Realtime entrega las órdenes en segundos.
+
+**Notas operativas:**
+- En Windows, el instalador crea un acceso directo **JARVIS** en el Escritorio/Menú Inicio **y en la carpeta Startup (Inicio de sesión)**, de modo que la app abre al encender el PC, el sidecar queda activo en segundo plano y el centinela de voz retoma el escucha si el interruptor **VOZ "JARVIS"** estaba activado (persistido en `localStorage`).
+- En Android, tras activar **Accesibilidad → JARVIS Control en Pantalla** y otorgar el permiso de micrófono + optimización de batería, el servicio 24/7 sobrevive a la pantalla apagada y a reinicios.
+- Dentro de casa (Wi-Fi) el canal LAN directo funciona **sin abrir ninguna app** en el destino; fuera de casa se usa el canal Supabase Realtime (requiere sesión iniciada en ambos dispositivos).
+

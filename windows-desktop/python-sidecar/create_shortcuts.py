@@ -31,19 +31,21 @@ def create_windows_shortcuts() -> None:
 Set oWS = WScript.CreateObject("WScript.Shell")
 sDesktop = oWS.SpecialFolders("Desktop")
 sPrograms = oWS.SpecialFolders("Programs")
+sStartup = oWS.SpecialFolders("Startup")
 
-Sub MakeShortcut(folderPath)
-    Set oLink = oWS.CreateShortcut(folderPath & "\\JARVIS.lnk")
+Sub MakeShortcut(folderPath, scriptTarget, linkName)
+    Set oLink = oWS.CreateShortcut(folderPath & "\\" & linkName)
     oLink.TargetPath = "{pythonw}"
-    oLink.Arguments = """{app_script}"""
+    oLink.Arguments = """" & scriptTarget & """"
     oLink.WorkingDirectory = "{sidecar_dir}"
     oLink.IconLocation = "{icon_file}, 0"
     oLink.Description = "JARVIS — Spatial Voice Ecosystem"
     oLink.Save
 End Sub
 
-MakeShortcut sDesktop
-MakeShortcut sPrograms
+MakeShortcut sDesktop, "{app_script}", "JARVIS.lnk"
+MakeShortcut sPrograms, "{app_script}", "JARVIS.lnk"
+MakeShortcut sStartup, "{app_script}", "JARVIS.lnk"
 '''
 
     with tempfile.NamedTemporaryFile("w", suffix=".vbs", delete=False, encoding="mbcs") as tmp:
@@ -52,7 +54,7 @@ MakeShortcut sPrograms
 
     try:
         subprocess.run(["cscript.exe", "//NoLogo", vbs_path], check=True)
-        print("Accesos directos 'JARVIS' creados en tu Escritorio y Menu Inicio.")
+        print("Accesos directos 'JARVIS' creados en tu Escritorio y Menu Inicio, con arranque automático en Inicio de sesión (24/7).")
     finally:
         try:
             os.remove(vbs_path)

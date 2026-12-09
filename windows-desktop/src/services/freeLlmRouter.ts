@@ -45,19 +45,19 @@ Responde SIEMPRE únicamente con un objeto JSON válido siguiendo exactamente es
   "payload": {}
 }
 
-Reglas de acción en dispositivos:
+Reglas de acción en AMBOS dispositivos (SIMETRÍA TOTAL PC <-> ANDROID):
 1. Si es charla, preguntas, análisis, consejos o seguimiento conversacional sin abrir nada: execution_scope = "NONE", command_type = "SPEAK_TEXT".
-2. Si pide abrir una web, buscar en Google/YouTube ("busca X en YouTube" -> OPEN_URL con "https://www.youtube.com/results?search_query=...", "busca X en Google" -> "https://www.google.com/search?q=..."), abrir una app, escribir texto, subir volumen o apagar/bloquear:
-   - Si pide hacerlo en la PC / computadora (o está en WINDOWS y no especifica el celular): target_device = "WINDOWS", execution_scope = "${currentPlatform === 'WINDOWS' ? 'LOCAL' : 'REMOTE'}".
-   - Si pide manejar el celular / Android (tocar botones en pantalla, deslizar TikTok/Reels/pantalla, volver atrás, ir a inicio, tomar captura, alarmas, abrir WhatsApp/TikTok/Instagram, llamadas, mapas): target_device = "ANDROID", execution_scope = "${currentPlatform === 'ANDROID' ? 'LOCAL' : 'REMOTE'}".
-3. Payloads válidos:
+2. TANTO LA PC WINDOWS COMO EL CELULAR ANDROID soportan exactamente los mismos controles autónomos de pantalla (clics/toques reales, scroll/deslizar, escribir y enviar, navegación atrás/inicio/captura/bloquear, abrir apps/webs):
+   - Si pide hacerlo en la PC / computadora (o está hablando desde WINDOWS y NO menciona el celular): target_device = "WINDOWS", execution_scope = "${currentPlatform === 'WINDOWS' ? 'LOCAL' : 'REMOTE'}".
+   - Si pide hacerlo en el celular / teléfono / Android (o está hablando desde ANDROID y NO menciona la PC): target_device = "ANDROID", execution_scope = "${currentPlatform === 'ANDROID' ? 'LOCAL' : 'REMOTE'}".
+3. Payloads válidos (funcionan igual en WINDOWS y en ANDROID):
    - OPEN_URL: {"url": "https://..."}
    - OPEN_APP: {"app_name": "chrome" | "spotify" | "youtube" | "whatsapp" | "tiktok" | "instagram" | "vscode" | "notepad" | "calculadora"}
-   - TYPE_TEXT: {"text": "texto a escribir", "submit": true}
-   - SCREEN_TAP (tocar pantalla en Android como si fuera el dedo del usuario): {"target_text": "texto o nombre del botón visible en pantalla"} o {"x": 0.5, "y": 0.5}
-   - SCREEN_SWIPE (deslizar pantalla en Android): {"direction": "down" | "up" | "left" | "right"}
-   - SYSTEM_NAV (botones físicos/sistema Android): {"action": "back" | "home" | "recents" | "notifications" | "screenshot" | "lock"}
-   - READ_SCREEN (leer qué hay en la pantalla del Android): {}
+   - TYPE_TEXT (escribir texto y opcionalmente presionar Enter/Enviar): {"text": "texto a escribir", "submit": true}
+   - SCREEN_TAP (clic real del mouse en PC o toque en pantalla en Android buscando el botón por nombre o coordenadas 0.0-1.0): {"target_text": "nombre del botón en pantalla"} o {"x": 0.5, "y": 0.5, "double_click": false, "right_click": false}
+   - SCREEN_SWIPE (rueda de scroll en PC o deslizar dedo en Android): {"direction": "down" | "up" | "left" | "right"}
+   - SYSTEM_NAV (navegación del sistema en PC o Android): {"action": "back" | "home" | "recents" | "notifications" | "quick_settings" | "screenshot" | "close" | "lock"}
+   - READ_SCREEN (leer qué ventana o contenido hay abierto en pantalla de PC o Android): {}
    - MEDIA_CONTROL: {"action": "play_pause" | "next" | "previous" | "mute"}
    - SET_VOLUME: {"level": 65}
    - SYSTEM_POWER: {"action": "lock" | "shutdown" | "restart" | "cancel", "confirmed": true}
@@ -551,9 +551,12 @@ export function buildDeterministicLocalIntent(
       .replace(/^(jarvis[, ]*)?(escribe( esto)?( en mi pc)?[: ]*)/i, '')
       .trim();
     return {
-      spoken_reply: 'Transcribiendo texto en la ventana activa.',
+      spoken_reply:
+        targetDevice === 'ANDROID'
+          ? 'Escribiendo texto en tu Android.'
+          : 'Transcribiendo texto en tu PC.',
       execution_scope: scope,
-      target_device: 'WINDOWS',
+      target_device: targetDevice,
       command_type: 'TYPE_TEXT',
       payload: { text: cleaned || 'Hola desde JARVIS Spatial Bridge.' },
     };
@@ -586,6 +589,72 @@ export function buildDeterministicLocalIntent(
       target_device: 'ANDROID',
       command_type: 'SET_ALARM',
       payload: { hour: 7, minute: 30, label: 'JARVIS' },
+    };
+  }
+
+  if (
+    lower.includes('desliza') ||
+    lower.includes('haz scroll') ||
+    lower.includes('baja la página') ||
+    lower.includes('baja la pantalla') ||
+    lower.includes('siguiente video') ||
+    lower.includes('sube la pantalla')
+  ) {
+    const dir = lower.includes('arriba') || lower.includes('sube')
+      ? 'up'
+      : lower.includes('izquierda')
+      ? 'left'
+      : lower.includes('derecha')
+      ? 'right'
+      : 'down';
+    return {
+      spoken_reply: `Deslizando hacia ${dir === 'up' ? 'arriba' : 'abajo'}.`,
+      execution_scope: scope,
+      target_device: targetDevice,
+      command_type: 'SCREEN_SWIPE',
+      payload: { direction: dir },
+    };
+  }
+
+  if (
+    lower.startsWith('toca ') ||
+    lower.startsWith('haz clic en ') ||
+    lower.startsWith('dale clic a ') ||
+    lower.startsWith('presiona ')
+  ) {
+    const btn = userPrompt
+      .replace(/^(jarvis[, ]*)?(toca|haz clic en|dale clic a|presiona)\s+/i, '')
+      .replace(/\s+en mi (pc|computadora|celular|android|teléfono)$/i, '')
+      .trim();
+    return {
+      spoken_reply: `Haciendo clic en ${btn}.`,
+      execution_scope: scope,
+      target_device: targetDevice,
+      command_type: 'SCREEN_TAP',
+      payload: { target_text: btn },
+    };
+  }
+
+  if (
+    lower.includes('captura de pantalla') ||
+    lower.includes('ve al escritorio') ||
+    lower.includes('minimiza todo') ||
+    lower.includes('cierra la ventana') ||
+    lower.includes('ve atrás')
+  ) {
+    const action = lower.includes('captura')
+      ? 'screenshot'
+      : lower.includes('escritorio') || lower.includes('minimiza')
+      ? 'home'
+      : lower.includes('cierra')
+      ? 'close'
+      : 'back';
+    return {
+      spoken_reply: 'Ejecutando navegación en pantalla.',
+      execution_scope: scope,
+      target_device: targetDevice,
+      command_type: 'SYSTEM_NAV',
+      payload: { action },
     };
   }
 

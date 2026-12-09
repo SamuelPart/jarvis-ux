@@ -242,6 +242,146 @@ def _send_windows_vk(vk_hex: int) -> None:
         ctypes.windll.user32.keybd_event(vk_hex, 0, 2, 0)
 
 
+def _send_windows_combo(*vk_codes: int) -> None:
+    """Presses a multi-key shortcut (e.g. Win+D, Win+Shift+S, Alt+Left) cleanly on Windows."""
+    if sys.platform != "win32":
+        return
+    for vk in vk_codes:
+        ctypes.windll.user32.keybd_event(vk, 0, 0, 0)
+        time.sleep(0.015)
+    for vk in reversed(vk_codes):
+        ctypes.windll.user32.keybd_event(vk, 0, 2, 0)
+        time.sleep(0.015)
+
+
+def _click_element_by_text_uia(target_text: str) -> tuple[bool, str]:
+    """
+    Uses Windows Native UI Automation (`System.Windows.Automation`) via PowerShell to find
+    any visible button/link/tab matching `target_text` on the PC screen and click it!
+    """
+    if sys.platform != "win32" or not target_text.strip():
+        return False, "Búsqueda UIA no disponible."
+
+    safe_query = target_text.replace("'", "''").strip()
+    ps_script = f"""
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+$root = [System.Windows.Automation.AutomationElement]::RootElement
+$q = '{safe_query}'.ToLower()
+$walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
+function Find-Match($el, $depth) {{
+    if ($null -eq $el -or $depth -gt 5) {{ return $null }}
+    $child = $walker.GetFirstChild($el)
+    while ($null -ne $child) {{
+        try {{
+            $name = $child.Current.Name
+            if (-not [string]::IsNullOrWhiteSpace($name) -and $name.ToLower().Contains($q)) {{
+                $rect = $child.Current.BoundingRectangle
+                if (-not $rect.IsEmpty -and $rect.Width -gt 2 -and $rect.Height -gt 2) {{
+                    $cx = [int]($rect.Left + ($rect.Width / 2))
+                    $cy = [int]($rect.Top + ($rect.Height / 2))
+                    Write-Output "FOUND|$cx|$cy|$name"
+                    return $child
+                }}
+            }}
+        }} catch {{}}
+        $sub = Find-Match $child ($depth + 1)
+        if ($null -ne $sub) {{ return $sub }}
+        $child = $walker.GetNextSibling($child)
+    }}
+    return $null
+}}
+$fg = [System.Windows.Automation.AutomationElement]::FocusedElement
+$res = Find-Match $root 0
+"""
+    try:
+        proc = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps_script],
+            capture_output=True,
+            text=True,
+            timeout=4.5,
+            creationflags=0x08000000,
+        )
+        for line in (proc.stdout or "").splitlines():
+            if line.startswith("FOUND|"):
+                parts = line.split("|", 3)
+                cx, cy, matched_name = int(parts[1]), int(parts[2]), parts[3]
+                _win32_mouse_click(cx, cy)
+                return True, f"Hice clic en “{matched_name}” en tu PC ({cx}, {cy})."
+    except Exception:
+        pass
+    return False, f"No encontré el botón “{target_text}” en la pantalla de tu PC."
+
+
+def _win32_mouse_click(x: float, y: float, double_click: bool = False, right_click: bool = False) -> str:
+    """Moves mouse cursor and performs a physical human click on Windows 11."""
+    if sys.platform != "win32":
+        return f"Clic simulado en ({int(x)}, {int(y)})."
+
+    sw = ctypes.windll.user32.GetSystemMetrics(0)
+    sh = ctypes.windll.user32.GetSystemMetrics(1)
+    px = int(x * sw) if (0.01 <= x <= 1.0 and 0.01 <= y <= 1.0) else int(x)
+    py = int(y * sh) if (0.01 <= x <= 1.0 and 0.01 <= y <= 1.0) else int(y)
+    px = max(2, min(sw - 3, px))
+    py = max(2, min(sh - 3, py))
+
+    ctypes.windll.user32.SetCursorPos(px, py)
+    time.sleep(0.03)
+    MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP = 0x0002, 0x0004
+    MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP = 0x0008, 0x0010
+
+    if right_click:
+        ctypes.windll.user32.mouse_event(MOUSEEVENTF_RIGHTDOWN, 0, 0, 0, 0)
+        ctypes.windll.user32.mouse_event(MOUSEEVENTF_RIGHTUP, 0, 0, 0, 0)
+        return f"Clic derecho realizado en tu PC ({px}, {py})."
+
+    clicks = 2 if double_click else 1
+    for _ in range(clicks):
+        ctypes.windll.user32.mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
+        time.sleep(0.02)
+        ctypes.windll.user32.mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
+        time.sleep(0.04)
+    return f"{'Doble clic' if double_click else 'Clic'} realizado en la pantalla de tu PC ({px}, {py})."
+
+
+def _win32_mouse_scroll(direction: str) -> str:
+    """Scrolls active Windows window smoothly using mouse wheel events."""
+    if sys.platform != "win32":
+        return f"Scroll ({direction}) simulado."
+
+    MOUSEEVENTF_WHEEL = 0x0800
+    MOUSEEVENTF_HWHEEL = 0x01000
+    d = direction.lower().strip()
+    if any(w in d for w in ("up", "arriba", "sube")):
+        for _ in range(5):
+            ctypes.windll.user32.mouse_event(MOUSEEVENTF_WHEEL, 0, 0, 120, 0)
+            time.sleep(0.025)
+        return "Deslicé hacia arriba en tu PC."
+    if any(w in d for w in ("left", "izquierda")):
+        ctypes.windll.user32.mouse_event(MOUSEEVENTF_HWHEEL, 0, 0, -240, 0)
+        return "Deslicé a la izquierda en tu PC."
+    if any(w in d for w in ("right", "derecha")):
+        ctypes.windll.user32.mouse_event(MOUSEEVENTF_HWHEEL, 0, 0, 240, 0)
+        return "Deslicé a la derecha en tu PC."
+
+    for _ in range(5):
+        ctypes.windll.user32.mouse_event(MOUSEEVENTF_WHEEL, 0, 0, -120, 0)
+        time.sleep(0.025)
+    return "Deslicé hacia abajo en tu PC."
+
+
+def _win32_read_active_screen() -> str:
+    """Reads the active Windows foreground window title and visible controls."""
+    if sys.platform != "win32":
+        return "Ventana activa: Entorno de escritorio."
+    hwnd = ctypes.windll.user32.GetForegroundWindow()
+    length = ctypes.windll.user32.GetWindowTextLengthW(hwnd)
+    buf = ctypes.create_unicode_buffer(length + 1)
+    ctypes.windll.user32.GetWindowTextW(hwnd, buf, length + 1)
+    title = buf.value.strip() or "Escritorio de Windows"
+    return f"En la pantalla de tu PC tienes abierta la ventana: “{title}”."
+
+
 def _type_unicode_text_win32(text: str) -> None:
     """Types arbitrary Unicode text cleanly into the active Windows window using Win32 SendInput."""
     if sys.platform != "win32":
@@ -437,15 +577,76 @@ async def handle_execute(body: Dict[str, Any]) -> tuple[int, Dict[str, Any]]:
 
     if cmd == "TYPE_TEXT":
         text_to_type = str(payload.get("text", ""))
+        auto_submit = bool(payload.get("submit", False))
         if not text_to_type:
             return 400, {"ok": False, "detail": "Texto vacío para TYPE_TEXT."}
         if not dry_run and is_win:
             await asyncio.to_thread(_type_unicode_text_win32, text_to_type)
+            if auto_submit:
+                _send_windows_vk(0x0D)  # VK_RETURN (Enter)
         return 200, {
             "ok": True,
             "command_type": cmd,
-            "response_text": f"Texto escrito en la ventana activa ({len(text_to_type)} caracteres).",
+            "response_text": f"Texto escrito en tu PC ({len(text_to_type)} caracteres){' y enviado con Enter' if auto_submit else ''}.",
         }
+
+    if cmd == "SCREEN_TAP":
+        target_text = str(payload.get("target_text") or payload.get("text") or "").strip()
+        double_click = bool(payload.get("double_click", False))
+        right_click = bool(payload.get("right_click", False))
+        if target_text:
+            if dry_run:
+                return 200, {"ok": True, "command_type": cmd, "response_text": f"Clic simulado en {target_text}."}
+            ok, msg = await asyncio.to_thread(_click_element_by_text_uia, target_text)
+            return 200, {"ok": ok, "command_type": cmd, "response_text": msg}
+
+        x = float(payload.get("x", 0.5))
+        y = float(payload.get("y", 0.5))
+        msg = await asyncio.to_thread(_win32_mouse_click, x, y, double_click, right_click)
+        return 200, {"ok": True, "command_type": cmd, "response_text": msg}
+
+    if cmd == "SCREEN_SWIPE":
+        direction = str(payload.get("direction", "down"))
+        msg = await asyncio.to_thread(_win32_mouse_scroll, direction)
+        return 200, {"ok": True, "command_type": cmd, "response_text": msg}
+
+    if cmd == "SYSTEM_NAV":
+        nav = str(payload.get("action", "back")).lower().strip()
+        if not dry_run and is_win:
+            if nav in ("back", "atras", "atrás", "volver"):
+                _send_windows_combo(0x12, 0x25)  # Alt + Left Arrow
+                msg = "Regresé atrás en tu PC."
+            elif nav in ("home", "inicio", "escritorio", "desktop"):
+                _send_windows_combo(0x5B, 0x44)  # Win + D (Show Desktop)
+                msg = "Mostrando el escritorio de tu PC."
+            elif nav in ("recents", "recientes", "apps"):
+                _send_windows_combo(0x5B, 0x09)  # Win + Tab (Task View)
+                msg = "Abrí la vista de tareas en tu PC."
+            elif nav in ("notifications", "notificaciones"):
+                _send_windows_combo(0x5B, 0x4E)  # Win + N
+                msg = "Abrí las notificaciones de Windows."
+            elif nav in ("quick_settings", "ajustes_rapidos", "panel_control"):
+                _send_windows_combo(0x5B, 0x41)  # Win + A (Quick Settings)
+                msg = "Abrí el panel de ajuste rápido de Windows."
+            elif nav in ("screenshot", "captura"):
+                _send_windows_combo(0x5B, 0x2C)  # Win + PrintScreen (saves straight to Pictures/Screenshots)
+                msg = "Captura de pantalla guardada en tu PC."
+            elif nav in ("close", "cerrar"):
+                _send_windows_combo(0x12, 0x73)  # Alt + F4
+                msg = "Cerré la ventana actual."
+            elif nav in ("lock", "bloquear"):
+                subprocess.Popen(["rundll32.exe", "user32.dll,LockWorkStation"])
+                msg = "PC bloqueada."
+            else:
+                _send_windows_combo(0x12, 0x25)
+                msg = "Acción de sistema ejecutada en tu PC."
+        else:
+            msg = f"Navegación {nav} procesada."
+        return 200, {"ok": True, "command_type": cmd, "response_text": msg}
+
+    if cmd == "READ_SCREEN":
+        msg = _win32_read_active_screen()
+        return 200, {"ok": True, "command_type": cmd, "response_text": msg}
 
     if cmd == "MEDIA_CONTROL":
         action = str(payload.get("action", "play_pause")).lower()

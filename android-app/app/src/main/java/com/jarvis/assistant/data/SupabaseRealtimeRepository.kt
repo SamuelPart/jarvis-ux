@@ -27,6 +27,51 @@ import java.util.concurrent.TimeUnit
  */
 class SupabaseRealtimeRepository(private val vault: SecureKeyVault) {
 
+    companion object {
+        /**
+         * Process-wide dedupe of incoming cloud commands so the app (ViewModel) and the 24/7
+         * wake-word sentinel never execute the same `device_commands` row twice.
+         * Returns true exactly once per command id.
+         */
+        private val claimedIncomingIds = LinkedHashSet<String>()
+
+        @JvmStatic
+        fun tryClaimIncomingCommand(commandId: String?): Boolean {
+            if (commandId.isNullOrBlank()) return true
+            synchronized(claimedIncomingIds) {
+                if (claimedIncomingIds.contains(commandId)) return false
+                claimedIncomingIds.add(commandId)
+                while (claimedIncomingIds.size > 80) {
+                    val it = claimedIncomingIds.iterator()
+                    it.next()
+                    it.remove()
+                }
+                return true
+            }
+        }
+
+        private val claimedConfirmationIds = LinkedHashSet<String>()
+
+        /**
+         * Dedupe of PC completion confirmations so only the app OR the 24/7 sentinel speaks the
+         * confirmation aloud, never both.
+         */
+        @JvmStatic
+        fun tryClaimConfirmation(commandId: String?): Boolean {
+            if (commandId.isNullOrBlank()) return true
+            synchronized(claimedConfirmationIds) {
+                if (claimedConfirmationIds.contains(commandId)) return false
+                claimedConfirmationIds.add(commandId)
+                while (claimedConfirmationIds.size > 80) {
+                    val it = claimedConfirmationIds.iterator()
+                    it.next()
+                    it.remove()
+                }
+                return true
+            }
+        }
+    }
+
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
@@ -210,7 +255,7 @@ class SupabaseRealtimeRepository(private val vault: SecureKeyVault) {
      * 2) Instant incoming commands sent from Windows (`target_device = ANDROID`).
      */
     fun connectRealtimeStream(
-        onWindowsConfirmation: (responseText: String) -> Unit,
+        onWindowsConfirmation: (responseText: String, commandId: String?) -> Unit,
         onIncomingAndroidCommand: (DeviceCommandDto) -> Unit
     ) {
         if (!isAuthenticated()) return
@@ -262,7 +307,7 @@ class SupabaseRealtimeRepository(private val vault: SecureKeyVault) {
                             cmd.status == "COMPLETED" &&
                             !cmd.responseText.isNullOrBlank()
                         ) {
-                            onWindowsConfirmation(cmd.responseText)
+                            onWindowsConfirmation(cmd.responseText, cmd.id)
                         } else if (type == "INSERT" &&
                             cmd.targetDevice == "ANDROID" &&
                             cmd.status == "PENDING"
