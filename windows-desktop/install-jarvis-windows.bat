@@ -45,6 +45,8 @@ start "" "%PYTHONW_EXE%" "%APP_SCRIPT%"
 echo.
 echo ============================================================
 echo   LISTO: Ya tienes el icono JARVIS en tu Escritorio y Menu Inicio.
+echo   JARVIS también arranca solo al encender el PC (carpeta Startup):
+echo   el sidecar queda activo y el centinela de voz 24/7 retoma el escucha.
 echo   Puedes cerrar esta consola y abrirlo siempre desde el icono.
 echo ============================================================
 pause
