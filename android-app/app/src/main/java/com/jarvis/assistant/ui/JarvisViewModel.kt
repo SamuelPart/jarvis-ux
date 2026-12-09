@@ -14,6 +14,7 @@ import com.jarvis.assistant.data.SecureKeyVault
 import com.jarvis.assistant.data.SupabaseRealtimeRepository
 import com.jarvis.assistant.platform.AndroidActionExecutor
 import com.jarvis.assistant.platform.AndroidVoiceEngine
+import com.jarvis.assistant.platform.JarvisHandsAccessibilityService
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,6 +41,7 @@ data class JarvisUiState(
     val lanPin: String = "",
     val lanPcName: String = "",
     val isLanPaired: Boolean = false,
+    val isHandsEnabled: Boolean = false,
     val supabaseUrl: String = "",
     val supabaseAnonKey: String = "",
     val authenticatedEmail: String = "",
@@ -69,6 +71,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             lanPin = vault.lanPin,
             lanPcName = vault.lanPcName,
             isLanPaired = lanBridge.isPaired(),
+            isHandsEnabled = actionExecutor.isHandsControlEnabled(),
             supabaseUrl = vault.supabaseUrl,
             supabaseAnonKey = vault.supabaseAnonKey,
             authenticatedEmail = vault.supabaseUserEmail,
@@ -101,12 +104,24 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     )
 
     init {
+        viewModelScope.launch {
+            JarvisHandsAccessibilityService.isConnected.collect { connected ->
+                _uiState.update {
+                    it.copy(isHandsEnabled = connected || actionExecutor.isHandsControlEnabled())
+                }
+            }
+        }
         if (lanBridge.isPaired()) {
             startLanBackgroundPoller()
         }
         if (supabaseRepo.isAuthenticated()) {
             connectRealtimeEcosystem()
         }
+    }
+
+    fun openHandsControlSetup() {
+        actionExecutor.performPrecisionHapticTick(strong = true)
+        actionExecutor.openHandsAccessibilitySettings()
     }
 
     fun toggleVoiceSphere() {

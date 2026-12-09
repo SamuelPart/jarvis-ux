@@ -26,6 +26,10 @@ export type JarvisCommandType =
   | 'MAKE_CALL'
   | 'OPEN_MAPS'
   | 'SEND_MESSAGE'
+  | 'SCREEN_TAP'
+  | 'SCREEN_SWIPE'
+  | 'SYSTEM_NAV'
+  | 'READ_SCREEN'
   | 'SPEAK_TEXT';
 
 export interface ProviderConfig {

@@ -8,8 +8,11 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.AlarmClock
+import android.provider.Settings
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.floatOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -25,8 +28,30 @@ class AndroidActionExecutor(private val context: Context) {
         "whatsapp" to "com.whatsapp",
         "chrome" to "com.android.chrome",
         "gmail" to "com.google.android.gm",
-        "maps" to "com.google.android.apps.maps"
+        "maps" to "com.google.android.apps.maps",
+        "tiktok" to "com.zhiliaoapp.musically",
+        "instagram" to "com.instagram.android",
+        "facebook" to "com.facebook.katana",
+        "camara" to "com.android.camera",
+        "ajustes" to "com.android.settings"
     )
+
+    fun isHandsControlEnabled(): Boolean {
+        if (JarvisHandsAccessibilityService.instance != null) return true
+        val expected = "${context.packageName}/${JarvisHandsAccessibilityService::class.java.name}"
+        val enabledServices = Settings.Secure.getString(
+            context.contentResolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+        ).orEmpty()
+        return enabledServices.contains(expected, ignoreCase = true)
+    }
+
+    fun openHandsAccessibilitySettings() {
+        val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+    }
 
     fun performPrecisionHapticTick(strong: Boolean = false) {
         val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -120,6 +145,72 @@ class AndroidActionExecutor(private val context: Context) {
                     }
                     context.startActivity(intent)
                     "Mensaje listo para enviar."
+                }
+
+                "SCREEN_TAP" -> {
+                    val hands = JarvisHandsAccessibilityService.instance
+                    if (hands == null) {
+                        openHandsAccessibilitySettings()
+                        "Activa 'JARVIS Control en Pantalla' en Accesibilidad una sola vez para que pueda tocar tu pantalla."
+                    } else {
+                        val targetText = payload["target_text"]?.jsonPrimitive?.contentOrNull
+                            ?: payload["text"]?.jsonPrimitive?.contentOrNull
+                        val x = payload["x"]?.jsonPrimitive?.floatOrNull
+                        val y = payload["y"]?.jsonPrimitive?.floatOrNull
+
+                        if (!targetText.isNullOrBlank()) {
+                            hands.clickElementByText(targetText)
+                        } else if (x != null && y != null) {
+                            hands.tapAtCoordinates(x, y)
+                        } else {
+                            // Default center tap (e.g. pause/play TikTok/Reels/YouTube)
+                            hands.tapAtCoordinates(0.5f, 0.5f)
+                        }
+                    }
+                }
+
+                "SCREEN_SWIPE" -> {
+                    val hands = JarvisHandsAccessibilityService.instance
+                    if (hands == null) {
+                        openHandsAccessibilitySettings()
+                        "Activa 'JARVIS Control en Pantalla' en Accesibilidad para poder deslizar por ti."
+                    } else {
+                        val dir = payload["direction"]?.jsonPrimitive?.contentOrNull ?: "down"
+                        hands.performSwipeDirection(dir)
+                    }
+                }
+
+                "TYPE_TEXT" -> {
+                    val hands = JarvisHandsAccessibilityService.instance
+                    if (hands == null) {
+                        openHandsAccessibilitySettings()
+                        "Activa 'JARVIS Control en Pantalla' en Accesibilidad para escribir en pantalla."
+                    } else {
+                        val text = payload["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                        val submit = payload["submit"]?.jsonPrimitive?.booleanOrNull ?: false
+                        hands.typeTextIntoScreen(text, submit)
+                    }
+                }
+
+                "SYSTEM_NAV" -> {
+                    val hands = JarvisHandsAccessibilityService.instance
+                    if (hands == null) {
+                        openHandsAccessibilitySettings()
+                        "Activa 'JARVIS Control en Pantalla' en Accesibilidad para controlar botones del sistema."
+                    } else {
+                        val action = payload["action"]?.jsonPrimitive?.contentOrNull ?: "back"
+                        hands.performSystemNavigation(action)
+                    }
+                }
+
+                "READ_SCREEN" -> {
+                    val hands = JarvisHandsAccessibilityService.instance
+                    if (hands == null) {
+                        openHandsAccessibilitySettings()
+                        "Activa 'JARVIS Control en Pantalla' para que pueda ver lo que hay en pantalla."
+                    } else {
+                        hands.readVisibleScreenSummary()
+                    }
                 }
 
                 else -> "Orden local procesada."

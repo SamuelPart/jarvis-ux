@@ -35,6 +35,7 @@ import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -212,6 +213,43 @@ private fun JarvisRootApp(vm: JarvisViewModel = viewModel()) {
                             latencyMs = state.latencyMs,
                             onTapSphere = triggerVoiceWithPermission
                         )
+
+                        // Hands-Free Touch Control Status Pill (1-tap setup if disabled)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(JarvisPalette.FrostedGlass)
+                                .border(1.dp, JarvisPalette.TitaniumHairline, RoundedCornerShape(14.dp))
+                                .clickable { vm.openHandsControlSetup() }
+                                .padding(horizontal = 14.dp, vertical = 9.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Outlined.TouchApp,
+                                    contentDescription = null,
+                                    tint = if (state.isHandsEnabled) JarvisPalette.PolestarAmber else JarvisPalette.TitaniumSecondary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = if (state.isHandsEnabled) {
+                                        "Control táctil autónomo ACTIVO (toques y gestos)"
+                                    } else {
+                                        "Activar Control en Pantalla (para que JARVIS toque por ti)"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (state.isHandsEnabled) JarvisPalette.AlabasterPrimary else JarvisPalette.TitaniumSecondary
+                                )
+                            }
+                            Text(
+                                text = if (state.isHandsEnabled) "ON" else "ACTIVAR →",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = JarvisPalette.PolestarAmber
+                            )
+                        }
 
                         // Spatial Glass Persistent Memory & Conversation Card
                         Column(

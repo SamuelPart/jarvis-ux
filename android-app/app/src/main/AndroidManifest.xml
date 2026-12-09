@@ -61,6 +61,20 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+
+        <!-- JARVIS Hands-Free Screen Control Service (Taps, Swipes, Typing & Navigation) -->
+        <service
+            android:name=".platform.JarvisHandsAccessibilityService"
+            android:exported="true"
+            android:label="JARVIS Control en Pantalla"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/jarvis_accessibility_service" />
+        </service>
     </application>
 
 </manifest>

@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">JARVIS</string>
+    <string name="accessibility_service_description">Permite que JARVIS toque botones en pantalla, deslice, escriba texto y navegue por tu teléfono cuando tú se lo ordenas por voz o desde tu PC.</string>
 </resources>

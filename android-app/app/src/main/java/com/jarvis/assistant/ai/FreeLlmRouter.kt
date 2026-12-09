@@ -71,13 +71,19 @@ class FreeLlmRouter {
               "memory_fact": null,
               "execution_scope": "LOCAL" | "REMOTE" | "NONE",
               "target_device": "ANDROID" | "WINDOWS",
-              "command_type": "OPEN_URL" | "OPEN_APP" | "TYPE_TEXT" | "MEDIA_CONTROL" | "SET_VOLUME" | "SYSTEM_POWER" | "GET_TELEMETRY" | "SET_ALARM" | "MAKE_CALL" | "OPEN_MAPS" | "SEND_MESSAGE" | "SPEAK_TEXT",
+              "command_type": "OPEN_URL" | "OPEN_APP" | "TYPE_TEXT" | "MEDIA_CONTROL" | "SET_VOLUME" | "SYSTEM_POWER" | "GET_TELEMETRY" | "SET_ALARM" | "MAKE_CALL" | "OPEN_MAPS" | "SEND_MESSAGE" | "SCREEN_TAP" | "SCREEN_SWIPE" | "SYSTEM_NAV" | "READ_SCREEN" | "SPEAK_TEXT",
               "payload": {}
             }
             Reglas:
             1. Charla, dudas, análisis o seguimiento sin ejecutar apps: execution_scope = "NONE", command_type = "SPEAK_TEXT".
             2. Si pide algo "en mi PC", "en mi computadora", "en Windows": execution_scope = "REMOTE", target_device = "WINDOWS".
-            3. Si es una acción en este móvil (alarmas, abrir apps, mapas, llamadas): execution_scope = "LOCAL", target_device = "ANDROID".
+            3. Si pide manejar este móvil con toques/gestos como si fuera el usuario o acciones locales: execution_scope = "LOCAL", target_device = "ANDROID":
+               - Tocar un botón o texto en pantalla ("toca Buscar", "dale clic a Suscribirse", "presiona Enviar", "toca el centro"): command_type = "SCREEN_TAP", payload = {"target_text": "Buscar"} (o {"x": 0.5, "y": 0.5} para coordenadas relativas 0.0-1.0).
+               - Deslizar pantalla ("baja", "desliza abajo", "siguiente video", "sube", "desliza a la izquierda"): command_type = "SCREEN_SWIPE", payload = {"direction": "down" | "up" | "left" | "right"}.
+               - Escribir texto en la pantalla del móvil ("escribe hola qué tal y envíalo"): command_type = "TYPE_TEXT", payload = {"text": "hola qué tal", "submit": true}.
+               - Botones del sistema ("ve atrás", "ve a inicio", "abre notificaciones", "toma captura de pantalla", "bloquea el celular"): command_type = "SYSTEM_NAV", payload = {"action": "back" | "home" | "recents" | "notifications" | "screenshot" | "lock"}.
+               - Leer qué hay en pantalla ("¿qué dice en mi pantalla?"): command_type = "READ_SCREEN", payload = {}.
+               - Abrir apps ("abre WhatsApp", "abre TikTok", "abre Instagram", "abre Spotify"): command_type = "OPEN_APP", payload = {"app_name": "whatsapp"}.
         """.trimIndent()
     }
 
@@ -451,6 +457,50 @@ class FreeLlmRouter {
                 targetDevice = "WINDOWS",
                 commandType = "TYPE_TEXT",
                 payload = JsonObject(mapOf("text" to JsonPrimitive(cleaned.ifBlank { prompt })))
+            )
+        }
+
+        if (lower.contains("desliza") || lower.contains("baja") || lower.contains("siguiente video") || lower.contains("sube")) {
+            val dir = when {
+                lower.contains("arriba") || lower.contains("sube") -> "up"
+                lower.contains("izquierda") -> "left"
+                lower.contains("derecha") -> "right"
+                else -> "down"
+            }
+            return JarvisStructuredIntent(
+                spokenReply = "Deslizando tu pantalla.",
+                executionScope = "LOCAL",
+                targetDevice = "ANDROID",
+                commandType = "SCREEN_SWIPE",
+                payload = JsonObject(mapOf("direction" to JsonPrimitive(dir)))
+            )
+        }
+
+        if (lower.startsWith("toca ") || lower.contains("dale clic a ") || lower.contains("presiona ")) {
+            val btn = prompt
+                .replace(Regex("(?i)^(jarvis[, ]*)?(toca|dale clic a|presiona|haz toque en)\\s+"), "")
+                .trim()
+            return JarvisStructuredIntent(
+                spokenReply = "Tocando $btn en tu pantalla.",
+                executionScope = "LOCAL",
+                targetDevice = "ANDROID",
+                commandType = "SCREEN_TAP",
+                payload = JsonObject(mapOf("target_text" to JsonPrimitive(btn)))
+            )
+        }
+
+        if (lower.contains("captura de pantalla") || lower.contains("ve atrás") || lower.contains("regresa") || lower.contains("ve a inicio")) {
+            val nav = when {
+                lower.contains("captura") -> "screenshot"
+                lower.contains("inicio") -> "home"
+                else -> "back"
+            }
+            return JarvisStructuredIntent(
+                spokenReply = "Ejecutando control en tu celular.",
+                executionScope = "LOCAL",
+                targetDevice = "ANDROID",
+                commandType = "SYSTEM_NAV",
+                payload = JsonObject(mapOf("action" to JsonPrimitive(nav)))
             )
         }
 

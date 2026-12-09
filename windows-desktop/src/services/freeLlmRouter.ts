@@ -41,19 +41,23 @@ Responde SIEMPRE únicamente con un objeto JSON válido siguiendo exactamente es
   "memory_fact": null,
   "execution_scope": "LOCAL" | "REMOTE" | "NONE",
   "target_device": "WINDOWS" | "ANDROID",
-  "command_type": "OPEN_URL" | "OPEN_APP" | "TYPE_TEXT" | "MEDIA_CONTROL" | "SET_VOLUME" | "SYSTEM_POWER" | "GET_TELEMETRY" | "SET_ALARM" | "MAKE_CALL" | "OPEN_MAPS" | "SEND_MESSAGE" | "SPEAK_TEXT",
+  "command_type": "OPEN_URL" | "OPEN_APP" | "TYPE_TEXT" | "MEDIA_CONTROL" | "SET_VOLUME" | "SYSTEM_POWER" | "GET_TELEMETRY" | "SET_ALARM" | "MAKE_CALL" | "OPEN_MAPS" | "SEND_MESSAGE" | "SCREEN_TAP" | "SCREEN_SWIPE" | "SYSTEM_NAV" | "READ_SCREEN" | "SPEAK_TEXT",
   "payload": {}
 }
 
 Reglas de acción en dispositivos:
 1. Si es charla, preguntas, análisis, consejos o seguimiento conversacional sin abrir nada: execution_scope = "NONE", command_type = "SPEAK_TEXT".
 2. Si pide abrir una web, buscar en Google/YouTube ("busca X en YouTube" -> OPEN_URL con "https://www.youtube.com/results?search_query=...", "busca X en Google" -> "https://www.google.com/search?q=..."), abrir una app, escribir texto, subir volumen o apagar/bloquear:
-   - Si pide hacerlo en la PC / computadora (o está en WINDOWS y no especifica otro dispositivo): target_device = "WINDOWS", execution_scope = "${currentPlatform === 'WINDOWS' ? 'LOCAL' : 'REMOTE'}".
-   - Si pide hacerlo en el celular / Android (alarmas, llamadas, mapas): target_device = "ANDROID", execution_scope = "${currentPlatform === 'ANDROID' ? 'LOCAL' : 'REMOTE'}".
+   - Si pide hacerlo en la PC / computadora (o está en WINDOWS y no especifica el celular): target_device = "WINDOWS", execution_scope = "${currentPlatform === 'WINDOWS' ? 'LOCAL' : 'REMOTE'}".
+   - Si pide manejar el celular / Android (tocar botones en pantalla, deslizar TikTok/Reels/pantalla, volver atrás, ir a inicio, tomar captura, alarmas, abrir WhatsApp/TikTok/Instagram, llamadas, mapas): target_device = "ANDROID", execution_scope = "${currentPlatform === 'ANDROID' ? 'LOCAL' : 'REMOTE'}".
 3. Payloads válidos:
    - OPEN_URL: {"url": "https://..."}
-   - OPEN_APP: {"app_name": "chrome" | "spotify" | "vscode" | "notepad" | "calculadora" | "explorer" | "edge" | "discord"}
-   - TYPE_TEXT: {"text": "texto exacto a escribir en el teclado"}
+   - OPEN_APP: {"app_name": "chrome" | "spotify" | "youtube" | "whatsapp" | "tiktok" | "instagram" | "vscode" | "notepad" | "calculadora"}
+   - TYPE_TEXT: {"text": "texto a escribir", "submit": true}
+   - SCREEN_TAP (tocar pantalla en Android como si fuera el dedo del usuario): {"target_text": "texto o nombre del botón visible en pantalla"} o {"x": 0.5, "y": 0.5}
+   - SCREEN_SWIPE (deslizar pantalla en Android): {"direction": "down" | "up" | "left" | "right"}
+   - SYSTEM_NAV (botones físicos/sistema Android): {"action": "back" | "home" | "recents" | "notifications" | "screenshot" | "lock"}
+   - READ_SCREEN (leer qué hay en la pantalla del Android): {}
    - MEDIA_CONTROL: {"action": "play_pause" | "next" | "previous" | "mute"}
    - SET_VOLUME: {"level": 65}
    - SYSTEM_POWER: {"action": "lock" | "shutdown" | "restart" | "cancel", "confirmed": true}
