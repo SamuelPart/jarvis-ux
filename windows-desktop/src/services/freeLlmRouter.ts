@@ -108,6 +108,71 @@ export function detectKeyProviderMismatch(
   return null;
 }
 
+async function postJsonViaLocalSidecarOrBrowser(
+  targetUrl: string,
+  headers: Record<string, string>,
+  body: Record<string, unknown>,
+  signal: AbortSignal
+): Promise<Record<string, unknown>> {
+  const isTauriProtocol =
+    typeof window !== 'undefined' &&
+    (window.location.protocol === 'tauri:' ||
+      window.location.hostname === 'tauri.localhost');
+  const proxyEndpoint = isTauriProtocol
+    ? 'http://127.0.0.1:8765/llm-proxy'
+    : '/sidecar/llm-proxy';
+
+  // 1. Try local Python Sidecar bridge first (eliminates browser CORS blocks completely)
+  try {
+    const proxyRes = await fetch(proxyEndpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal,
+      body: JSON.stringify({
+        url: targetUrl,
+        headers,
+        body,
+      }),
+    });
+
+    if (proxyRes.ok) {
+      const wrapped = (await proxyRes.json()) as {
+        ok?: boolean;
+        status?: number;
+        error?: string;
+        data?: Record<string, unknown>;
+      };
+      if (wrapped.ok && wrapped.data) {
+        return wrapped.data;
+      }
+      if (wrapped.error) {
+        throw new Error(wrapped.error);
+      }
+    }
+  } catch (proxyErr) {
+    // If Python returned an explicit provider HTTP error (401, 404, 429), surface it immediately
+    if (proxyErr instanceof Error && proxyErr.message.startsWith('HTTP ')) {
+      throw proxyErr;
+    }
+    // Otherwise fall back to direct browser fetch (e.g. if sidecar is offline)
+  }
+
+  // 2. Direct browser fetch fallback
+  const directRes = await fetch(targetUrl, {
+    method: 'POST',
+    headers,
+    signal,
+    body: JSON.stringify(body),
+  });
+
+  if (!directRes.ok) {
+    const rawErr = await directRes.text().catch(() => '');
+    throw new Error(`HTTP ${directRes.status}${rawErr ? `: ${rawErr.slice(0, 120)}` : ''}`);
+  }
+
+  return (await directRes.json()) as Record<string, unknown>;
+}
+
 async function callSingleProviderWithModel(
   provider: ProviderConfig,
   modelName: string,
@@ -123,11 +188,10 @@ async function callSingleProviderWithModel(
       const url = `${provider.endpoint}/${modelName}:generateContent?key=${encodeURIComponent(
         provider.apiKey.trim()
       )}`;
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: controller.signal,
-        body: JSON.stringify({
+      const data = await postJsonViaLocalSidecarOrBrowser(
+        url,
+        { 'Content-Type': 'application/json' },
+        {
           systemInstruction: {
             parts: [{ text: buildSystemPrompt(currentPlatform) }],
           },
@@ -141,17 +205,14 @@ async function callSingleProviderWithModel(
             temperature: 0.15,
             responseMimeType: 'application/json',
           },
-        }),
-      });
+        },
+        controller.signal
+      );
 
-      if (!response.ok) {
-        const errBody = await response.text().catch(() => '');
-        throw new Error(`HTTP ${response.status}${errBody ? ` (${modelName})` : ''}`);
-      }
-
-      const data = await response.json();
-      const content: string =
-        data?.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
+      const candidates = data.candidates as
+        | Array<{ content?: { parts?: Array<{ text?: string }> } }>
+        | undefined;
+      const content: string = candidates?.[0]?.content?.parts?.[0]?.text ?? '';
       return {
         intent: extractJsonObject(content),
         latencyMs: Math.round(performance.now() - started),
@@ -182,19 +243,17 @@ async function callSingleProviderWithModel(
       body.response_format = { type: 'json_object' };
     }
 
-    const response = await fetch(provider.endpoint, {
-      method: 'POST',
+    const data = await postJsonViaLocalSidecarOrBrowser(
+      provider.endpoint,
       headers,
-      signal: controller.signal,
-      body: JSON.stringify(body),
-    });
+      body,
+      controller.signal
+    );
 
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status} (${modelName})`);
-    }
-
-    const data = await response.json();
-    const content: string = data?.choices?.[0]?.message?.content ?? '';
+    const choices = data.choices as
+      | Array<{ message?: { content?: string } }>
+      | undefined;
+    const content: string = choices?.[0]?.message?.content ?? '';
     return {
       intent: extractJsonObject(content),
       latencyMs: Math.round(performance.now() - started),
@@ -435,7 +494,11 @@ export async function pingProviderLatency(
 
   const started = performance.now();
   try {
-    const res = await callSingleProvider(provider, 'Responde solo "Listo".', 'WINDOWS');
+    const res = await callSingleProvider(
+      provider,
+      'Hola Jarvis, confirma conexión en formato json.',
+      'WINDOWS'
+    );
     return {
       ok: true,
       latencyMs: res.latencyMs,

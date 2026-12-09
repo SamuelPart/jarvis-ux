@@ -110,7 +110,7 @@ class FreeLlmRouter {
             if (slot.apiKey.isBlank()) return@withContext (false to 0L)
             return@withContext try {
                 val elapsed = measureTimeMillis {
-                    callProvider(slot, "Responde solo listo.")
+                    callProvider(slot, "Hola Jarvis, confirma conexión en formato json.")
                 }
                 true to elapsed
             } catch (_: Exception) {

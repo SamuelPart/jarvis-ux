@@ -446,6 +446,10 @@ async def _handle_client(reader: asyncio.StreamReader, writer: asyncio.StreamWri
             data = json.loads(body_raw.decode("utf-8") or "{}")
             result = await handle_tts(data)
             resp = _build_http_response(200, result)
+        elif method == "POST" and path == "/llm-proxy":
+            data = json.loads(body_raw.decode("utf-8") or "{}")
+            status_code, result = await handle_llm_proxy(data)
+            resp = _build_http_response(status_code, result)
         elif method == "POST" and path == "/execute":
             data = json.loads(body_raw.decode("utf-8") or "{}")
             status_code, result = await handle_execute(data)
