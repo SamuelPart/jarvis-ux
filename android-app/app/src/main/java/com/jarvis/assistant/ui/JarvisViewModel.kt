@@ -26,6 +26,9 @@ data class JarvisUiState(
     val voiceRmsLevel: Float = 0f,
     val userTranscript: String = "Di “Jarvis, abre YouTube en mi computadora” o toca la esfera.",
     val assistantReply: String = "Núcleo espacial Android listo. Ecosistema BYOK activo.",
+    val lastThought: String = "",
+    val conversationTurns: List<ChatTurnDto> = emptyList(),
+    val factsCount: Int = 0,
     val activeProviderLabel: String = "Groq / Local Reflex",
     val latencyMs: Long? = null,
     val failoverNotice: String = "",
@@ -50,6 +53,8 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _uiState = MutableStateFlow(
         JarvisUiState(
+            conversationTurns = chatHistory,
+            factsCount = userFacts.size,
             providerSlots = vault.loadProviderSlots(),
             supabaseUrl = vault.supabaseUrl,
             supabaseAnonKey = vault.supabaseAnonKey,
@@ -124,6 +129,8 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
 
             _uiState.update {
                 it.copy(
+                    lastThought = intent.thought.orEmpty(),
+                    factsCount = userFacts.size,
                     activeProviderLabel = decision.providerName,
                     latencyMs = decision.latencyMs,
                     failoverNotice = if (decision.failoverNotes.isNotEmpty()) {
@@ -166,6 +173,22 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                 ChatTurnDto(role = "assistant", content = finalSpoken)
             )).takeLast(36)
             vault.saveConversationHistory(storageJson, chatHistory)
+            _uiState.update { it.copy(conversationTurns = chatHistory, factsCount = userFacts.size) }
+        }
+    }
+
+    fun clearConversationMemory() {
+        actionExecutor.performPrecisionHapticTick()
+        chatHistory = emptyList()
+        userFacts = emptyList()
+        vault.clearMemory()
+        _uiState.update {
+            it.copy(
+                conversationTurns = emptyList(),
+                factsCount = 0,
+                lastThought = "",
+                assistantReply = "Memoria reiniciada en Android. Empecemos una conversación limpia."
+            )
         }
     }
 
@@ -194,14 +217,14 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                 )
             }
 
-            val (ok, ms) = llmRouter.pingProvider(slot)
+            val (ok, ms, statusDetail) = llmRouter.pingProvider(slot)
             _uiState.update { state ->
                 state.copy(
                     providerSlots = state.providerSlots.map {
                         if (it.provider == slot.provider) {
                             it.copy(
                                 lastPingMs = if (ok) ms else null,
-                                statusLabel = if (ok) "ONLINE" else "ERROR / 429"
+                                statusLabel = statusDetail
                             )
                         } else it
                     }

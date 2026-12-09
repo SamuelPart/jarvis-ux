@@ -19,18 +19,22 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Hub
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -209,47 +213,104 @@ private fun JarvisRootApp(vm: JarvisViewModel = viewModel()) {
                             onTapSphere = triggerVoiceWithPermission
                         )
 
-                        // Spatial Glass Transcript & Assistant Card
+                        // Spatial Glass Persistent Memory & Conversation Card
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .heightIn(max = 225.dp)
                                 .clip(RoundedCornerShape(22.dp))
                                 .background(JarvisPalette.FrostedGlass)
                                 .border(1.dp, JarvisPalette.TitaniumHairline, RoundedCornerShape(22.dp))
-                                .padding(18.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "TRANSCRIPCIÓN",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = JarvisPalette.TitaniumSecondary
-                                )
-                                Text(
-                                    text = state.activeProviderLabel,
+                                    text = "MEMORIA (${state.conversationTurns.size / 2} TURNOS · ${state.factsCount} RECUERDOS)",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = JarvisPalette.LuminousSilver
                                 )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = state.activeProviderLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = JarvisPalette.TitaniumSecondary
+                                    )
+                                    if (state.conversationTurns.isNotEmpty()) {
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Icon(
+                                            imageVector = Icons.Outlined.Refresh,
+                                            contentDescription = "Reiniciar memoria",
+                                            tint = JarvisPalette.TitaniumSecondary,
+                                            modifier = Modifier
+                                                .size(16.dp)
+                                                .clickable { vm.clearConversationMemory() }
+                                        )
+                                    }
+                                }
                             }
-                            Text(
-                                text = "“${state.userTranscript}”",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = JarvisPalette.TitaniumSecondary
-                            )
-                            Spacer(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(1.dp)
-                                    .background(JarvisPalette.TitaniumHairline)
-                            )
-                            Text(
-                                text = state.assistantReply,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = JarvisPalette.AlabasterPrimary
-                            )
+
+                            if (state.lastThought.isNotBlank()) {
+                                Text(
+                                    text = "Razonamiento: ${state.lastThought}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = JarvisPalette.TitaniumSecondary,
+                                    maxLines = 1
+                                )
+                            }
+
+                            if (state.conversationTurns.isEmpty()) {
+                                Text(
+                                    text = "“${state.userTranscript}”",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = JarvisPalette.TitaniumSecondary
+                                )
+                                Spacer(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(1.dp)
+                                        .background(JarvisPalette.TitaniumHairline)
+                                )
+                                Text(
+                                    text = state.assistantReply,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = JarvisPalette.AlabasterPrimary
+                                )
+                            } else {
+                                LazyColumn(
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    items(state.conversationTurns.takeLast(10)) { turn ->
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(
+                                                    if (turn.role == "user") JarvisPalette.FrostedGlassElevated
+                                                    else JarvisPalette.ObsidianBase.copy(alpha = 0.7f)
+                                                )
+                                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                                        ) {
+                                            Text(
+                                                text = if (turn.role == "user") "TÚ" else "JARVIS",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (turn.role == "user") JarvisPalette.TitaniumSecondary else JarvisPalette.PolestarAmber
+                                            )
+                                            Text(
+                                                text = turn.content,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = JarvisPalette.AlabasterPrimary
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
                             if (state.failoverNotice.isNotBlank()) {
                                 Text(
                                     text = state.failoverNotice,

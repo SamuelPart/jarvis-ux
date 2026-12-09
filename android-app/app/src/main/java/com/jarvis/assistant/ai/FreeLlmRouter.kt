@@ -125,16 +125,37 @@ class FreeLlmRouter {
         )
     }
 
-    suspend fun pingProvider(slot: ProviderSlotConfig): Pair<Boolean, Long> =
+    suspend fun pingProvider(slot: ProviderSlotConfig): Triple<Boolean, Long, String> =
         withContext(Dispatchers.IO) {
-            if (slot.apiKey.isBlank()) return@withContext (false to 0L)
+            val k = slot.apiKey.trim()
+            if (k.isBlank()) return@withContext Triple(false, 0L, "Ingresa una API Key primero.")
+            if (k.startsWith("gsk_") && slot.provider != LlmProviderId.GROQ) {
+                return@withContext Triple(false, 0L, "Clave gsk_ pertenece a Groq Cloud (tarjeta 01).")
+            }
+            if (k.startsWith("AIza") && slot.provider != LlmProviderId.GEMINI) {
+                return@withContext Triple(false, 0L, "Clave AIza pertenece a Google AI Studio (tarjeta 02).")
+            }
+            if (k.startsWith("sk-or-") && slot.provider != LlmProviderId.OPENROUTER) {
+                return@withContext Triple(false, 0L, "Clave sk-or- pertenece a OpenRouter (tarjeta 04).")
+            }
+            if (k.startsWith("csk-") && slot.provider != LlmProviderId.CEREBRAS) {
+                return@withContext Triple(false, 0L, "Clave csk- pertenece a Cerebras (tarjeta 03).")
+            }
+
             return@withContext try {
                 val elapsed = measureTimeMillis {
                     callProvider(slot, "Hola Jarvis, confirma conexión en formato json.")
                 }
-                true to elapsed
-            } catch (_: Exception) {
-                false to 0L
+                Triple(true, elapsed, "ONLINE")
+            } catch (e: Exception) {
+                val msg = e.message.orEmpty()
+                val label = when {
+                    msg.contains("402") -> "FALTA PLAN EXPERIMENT (console.mistral.ai/billing)"
+                    msg.contains("429") -> "RATE LIMIT 429"
+                    msg.isNotBlank() -> msg.take(70)
+                    else -> "ERROR DE RED"
+                }
+                Triple(false, 0L, label)
             }
         }
 
@@ -153,7 +174,23 @@ class FreeLlmRouter {
     )
 
     private fun discoverLiveModel(slot: ProviderSlotConfig): String? {
-        if (slot.provider == LlmProviderId.OPENROUTER || slot.provider == LlmProviderId.GEMINI) return null
+        if (slot.provider == LlmProviderId.OPENROUTER) return null
+        if (slot.provider == LlmProviderId.GEMINI) {
+            val req = Request.Builder()
+                .url("${slot.provider.endpoint}?key=${slot.apiKey.trim()}")
+                .get()
+                .build()
+            return runCatching {
+                httpClient.newCall(req).execute().use { res ->
+                    if (!res.isSuccessful) return@use null
+                    val root = json.parseToJsonElement(res.body?.string().orEmpty()).jsonObject
+                    val models = root["models"]?.jsonArray ?: return@use null
+                    models.mapNotNull { it.jsonObject["name"]?.jsonPrimitive?.contentOrNull }
+                        .firstOrNull { it.contains("flash") }
+                        ?.removePrefix("models/")
+                }
+            }.getOrNull()
+        }
         val modelsUrl = when (slot.provider) {
             LlmProviderId.GROQ -> "https://api.groq.com/openai/v1/models"
             LlmProviderId.CEREBRAS -> "https://api.cerebras.ai/v1/models"

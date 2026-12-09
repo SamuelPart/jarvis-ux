@@ -103,4 +103,10 @@ class SecureKeyVault(context: Context) {
         prefs.edit().putString("jarvis_user_facts_v1", encoded).apply()
         return next
     }
+    fun clearMemory() {
+        prefs.edit()
+            .remove("jarvis_chat_history_v1")
+            .remove("jarvis_user_facts_v1")
+            .apply()
+    }
 }
