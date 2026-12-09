@@ -114,6 +114,16 @@ class SecureKeyVault(context: Context) {
         get() = prefs.getInt("jarvis_guardian_repeat_interval_s", 45)
         set(value) = prefs.edit().putInt("jarvis_guardian_repeat_interval_s", value.coerceIn(15, 300)).apply()
 
+    // Floating orb overlay (draw over other apps). Opt-in, visible siempre que esté activo.
+    var orbOverlayEnabled: Boolean
+        get() = prefs.getBoolean("jarvis_orb_overlay_enabled", false)
+        set(value) = prefs.edit().putBoolean("jarvis_orb_overlay_enabled", value).apply()
+
+    // Set by Vigía when an urgent alert is visible; cleared on "Ya lo vi" (ack).
+    var orbAlertActive: Boolean
+        get() = prefs.getBoolean("jarvis_orb_alert_active", false)
+        set(value) = prefs.edit().putBoolean("jarvis_orb_alert_active", value).apply()
+
     val deviceKey: String
         get() {
             val existing = prefs.getString("jarvis_android_device_key", null)

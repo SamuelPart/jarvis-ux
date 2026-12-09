@@ -195,3 +195,21 @@ Vigía es un **guardián de fondo, opt-in y desactivado por defecto** que vela p
 **Activar en Android:** Núcleo → tarjeta **VIGÍA** → conceder *Acceso a notificaciones* → opcional: ajustar `cada 45s` y `silencio 23–07` en los chips bajo la tarjeta → opcional en Motor (BYOK): activar **Vigía con BYOK**.
 
 **Activar en Windows:** panel **Telemetría en vivo → VIGÍA WINDOWS** (pide acceso a notificaciones de Windows) → ajustar chips `cada 45s` y `silencio 23–07`. Requiere `pip install -r python-sidecar/requirements.txt` en un venv de Windows (`winsdk` se instala solo en win32).
+
+## 8. Orbe Flotante — JARVIS presente en ambos dispositivos
+
+JARVIS existe ahora como un **orbe flotante** (calma en reposo, ámbar al escuchar, rojo pulsante ante urgencias de Vigía): una presencia mínima que abre el acceso al asistente sin desplegar la estación completa.
+
+| | Windows 11 | Android |
+| :--- | :--- | :--- |
+| Forma | **Modo orbe** en la propia isla: ventana mínima (312×340), siempre encima, draggable; se activa desde el botón **Orbit** en la barra superior o persiste en `jarvis.orb_mode` | **Burbuja overlay** sobre cualquier app (permiso *Mostrar sobre otras apps*): orbe de 76 dp, draggable, opt-in desde Núcleo → chip **orbe flotante** |
+| Widget | — | **«JARVIS Vigía» 1×1** en el launcher (toque largo → Widgets): muestra `EN REPOSO` / `¡URGENTE!` / `SILENCIO` sin contenido, se actualiza al instante en cada alerta/ack y cada 30 min |
+| Interacción | Clic = hablar con JARVIS · anillo ámbar escucha · rojo + pulso ante urgencia · **Ya lo vi** respeta el ack global del sidecar | Toque en el orbe = mini panel (**ABRIR JARVIS** / **YA LO VI** si hay urgente) · anillo idéntico a Windows |
+| Siempre visible | Solo en la isla (Alt+Space): se oculta/muestra con el atajo, no invade el escritorio en reposo | Sí, mientras **orbe flotante** esté activo; anotado en la barra de estado con notificación mínima silenciosa |
+| Contenido | Nunca muestra texto de alertas fuera del panel explícito | Nunca muestra contenido; el widget solo muestra el estado |
+
+**Activar en Windows:** botón **Orbit** (barra superior) o `localStorage jarvis.orb_mode=1`; Alt+Space muestra/oculta; el botón expandir (esquina superior del orbe) regresa a la estación completa. Requiere capacidades window nuevas (`set-size`, `set-min-size`, `set-max-size`, `center`), ya incluidas en `src-tauri/capabilities/default.json`.
+
+**Activar en Android:** Núcleo → chip **orbe flotante** → conceder *Mostrar sobre otras apps* (Ajustes) → opcional **YA LO VI** tras una alerta urgente de Vigía. El overlay usa `TYPE_APPLICATION_OVERLAY` en un servicio *foreground* `specialUse`, **no lee pantalla** ni otras apps.
+
+**Limitaciones honestas:** en Android, el sistema u OEM puede matar el servicio si el usuario revoca el overlay o restringe batería; el widget no anima en vivo (remote views) y actualiza como máximo cada 30 min más transiciones de Vigía; en Windows el orbe es parte de la misma isla Tauri (no hay tercer proceso); ambos deben validarse en hardware real (no hay SDK en este entorno).

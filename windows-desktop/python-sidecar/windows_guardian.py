@@ -215,6 +215,12 @@ def guardian_status() -> Dict[str, Any]:
     }
 
 
+def clear_alerts() -> int:
+    count = len(ALERTS)
+    ALERTS.clear()
+    return count
+
+
 def get_alerts(limit: int = 10) -> List[Dict[str, Any]]:
     return list(reversed(ALERTS[-max(1, min(limit, MAX_ALERTS)):]))
 

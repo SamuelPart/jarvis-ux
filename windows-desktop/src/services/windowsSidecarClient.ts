@@ -316,3 +316,12 @@ export async function fetchWindowsGuardianAlerts(): Promise<GuardianAlert[]> {
     return [];
   }
 }
+
+export async function acknowledgeWindowsGuardianAlerts(): Promise<boolean> {
+  try {
+    const res = await fetch(`${getSidecarBaseUrl()}/guardian/ack`, { method: 'POST' });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}

@@ -50,6 +50,7 @@ try:
     from windows_guardian import (
         guardian_status,
         get_alerts as guardian_get_alerts,
+        clear_alerts as guardian_clear_alerts,
         poll_notifications_once,
         set_guardian_enabled,
         update_guardian_config,
@@ -73,6 +74,9 @@ except Exception:
 
     def update_guardian_config(patch: Dict[str, Any]) -> Dict[str, Any]:
         return guardian_status()
+
+    def guardian_clear_alerts() -> int:
+        return 0
 
     def guardian_speak_sequence(text: str, repeats: int = 3, interval_seconds: int = 45) -> bool:
         return False
@@ -878,6 +882,8 @@ async def _handle_client(reader: asyncio.StreamReader, writer: asyncio.StreamWri
             resp = _build_http_response(200, update_guardian_config(data if isinstance(data, dict) else {}))
         elif method == "GET" and path == "/guardian/alerts":
             resp = _build_http_response(200, {"alerts": guardian_get_alerts(10), "guardian": guardian_status()})
+        elif method == "POST" and path == "/guardian/ack":
+            resp = _build_http_response(200, {"ok": True, "cleared": guardian_clear_alerts()})
         elif method == "POST" and path == "/lan/pair":
             data = json.loads(body_raw.decode("utf-8") or "{}")
             pin = str(data.get("pin", "")).strip()

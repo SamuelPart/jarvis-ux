@@ -48,6 +48,7 @@ data class JarvisUiState(
     val isGuardianAdvancedAiEnabled: Boolean = false,
     val isGuardianQuietHoursEnabled: Boolean = true,
     val guardianRepeatIntervalSeconds: Int = 45,
+    val isOrbOverlayEnabled: Boolean = false,
     val supabaseUrl: String = "",
     val supabaseAnonKey: String = "",
     val authenticatedEmail: String = "",
@@ -83,6 +84,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             isGuardianAdvancedAiEnabled = vault.guardianAdvancedAiEnabled,
             isGuardianQuietHoursEnabled = vault.guardianQuietHoursEnabled,
             guardianRepeatIntervalSeconds = vault.guardianRepeatIntervalSeconds,
+            isOrbOverlayEnabled = vault.orbOverlayEnabled,
             supabaseUrl = vault.supabaseUrl,
             supabaseAnonKey = vault.supabaseAnonKey,
             authenticatedEmail = vault.supabaseUserEmail,
@@ -168,6 +170,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun setGuardianEnabled(enabled: Boolean) {
+        if (!enabled) vault.orbAlertActive = false
         actionExecutor.performPrecisionHapticTick(strong = true)
         vault.guardianEnabled = enabled
         _uiState.update { it.copy(isGuardianEnabled = enabled) }
@@ -175,6 +178,12 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
 
     fun toggleGuardian() {
         setGuardianEnabled(!_uiState.value.isGuardianEnabled)
+    }
+
+    fun setOrbOverlayEnabled(enabled: Boolean) {
+        vault.orbOverlayEnabled = enabled
+        if (!enabled) vault.orbAlertActive = false
+        _uiState.update { it.copy(isOrbOverlayEnabled = enabled) }
     }
 
     fun setGuardianQuietHoursEnabled(enabled: Boolean) {

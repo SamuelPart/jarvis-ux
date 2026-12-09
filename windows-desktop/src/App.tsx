@@ -5,10 +5,12 @@ import {
   Mic,
   MicOff,
   Minus,
+  Orbit,
   SendHorizontal,
   X,
 } from 'lucide-react';
 import { AcousticMeshSphere } from './components/AcousticMeshSphere';
+import { OrbIsland } from './components/OrbIsland';
 import { ByokSettingsPanel } from './components/ByokSettingsPanel';
 import { EcosystemPanel } from './components/EcosystemPanel';
 import { HistoryDeck, TelemetryDeck, WorkstationRail } from './components/WorkstationChrome';
@@ -44,6 +46,7 @@ import {
   fetchWindowsGuardianStatus,
   fetchWindowsTelemetry,
   queueDirectLanCommandForAndroid,
+  acknowledgeWindowsGuardianAlerts,
   setWindowsGuardianEnabled,
   updateWindowsGuardianConfig,
   speakWithEdgeTts,
@@ -124,6 +127,36 @@ export const App: React.FC = () => {
   const [windowsGuardianAlert, setWindowsGuardianAlert] = useState<GuardianAlert | null>(null);
   const seenGuardianAlertIds = useRef(new Set<string>());
   const sidecarOnlineRef = useRef(false);
+  const [orbMode, setOrbMode] = useState<boolean>(() => {
+    try { return localStorage.getItem('jarvis.orb_mode') === '1'; } catch { return false; }
+  });
+
+  const acknowledgeWindowsGuardianAlert = useCallback(async () => {
+    setWindowsGuardianAlert(null);
+    await acknowledgeWindowsGuardianAlerts();
+  }, []);
+
+  const setOrbWindowMode = async (enabled: boolean) => {
+    setOrbMode(enabled);
+    try { localStorage.setItem('jarvis.orb_mode', enabled ? '1' : '0'); } catch { /* noop */ }
+    try {
+      const { getCurrentWindow, LogicalSize } = await import('@tauri-apps/api/window');
+      const win = getCurrentWindow();
+      if (enabled) {
+        await win.setMinSize(new LogicalSize(260, 280));
+        await win.setMaxSize(new LogicalSize(340, 380));
+        await win.setSize(new LogicalSize(312, 340));
+        await win.center();
+      } else {
+        await win.setMaxSize(null);
+        await win.setMinSize(new LogicalSize(1120, 680));
+        await win.setSize(new LogicalSize(1380, 860));
+        await win.center();
+      }
+    } catch {
+      // Web preview: solo cambia el estado y persiste la preferencia.
+    }
+  };
 
   const bridgeRef = useRef<SupabaseRealtimeBridge | null>(null);
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
@@ -684,6 +717,21 @@ export const App: React.FC = () => {
 
   const configuredCount = providers.filter((p) => p.enabled && p.apiKey.trim().length > 8).length;
 
+  if (orbMode) {
+    return (
+      <OrbIsland
+        state={coreState}
+        audioLevel={audioLevel}
+        alwaysBackground={alwaysWakePc}
+        windowsGuardianAlert={windowsGuardianAlert}
+        windowsGuardianQuietNow={windowsGuardian.quiet_hours_now ?? false}
+        onTriggerVoice={() => void toggleVoiceCapture()}
+        onAcknowledgeAlert={() => void acknowledgeWindowsGuardianAlert()}
+        onExitOrbMode={() => void setOrbWindowMode(false)}
+      />
+    );
+  }
+
   return (
     <div className="workstation-shell select-none">
       <motion.main
@@ -713,6 +761,15 @@ export const App: React.FC = () => {
             >
               <span className="quiet-toggle-dot" />
               {alwaysWakePc ? 'JARVIS EN 2º PLANO ACTIVADO' : 'ACTIVAR ESCUCHA EN 2º PLANO'}
+            </button>
+            <button
+              type="button"
+              onClick={() => void setOrbWindowMode(true)}
+              title="Modo orbe flotante — ventana mínima, siempre encima"
+              className="window-button"
+              aria-label="Modo orbe flotante"
+            >
+              <Orbit size={14} strokeWidth={1.7} />
             </button>
             <button
               type="button"
@@ -932,7 +989,7 @@ export const App: React.FC = () => {
               <div className="guardian-alert-topline">
                 <span className="guardian-alert-sigil"><AlertTriangle size={14} /></span>
                 <span>VIGÍA JARVIS · {windowsGuardianAlert.source}</span>
-                <button type="button" onClick={() => setWindowsGuardianAlert(null)} aria-label="Cerrar aviso">
+                <button type="button" onClick={() => void acknowledgeWindowsGuardianAlert()} aria-label="Cerrar aviso">
                   <X size={15} />
                 </button>
               </div>
@@ -941,7 +998,7 @@ export const App: React.FC = () => {
               <p className="guardian-alert-advice">{windowsGuardianAlert.advice}</p>
               <div className="guardian-alert-footer">
                 <span>3 avisos calmados · no ejecuta acciones</span>
-                <button type="button" onClick={() => setWindowsGuardianAlert(null)}>Ya lo vi</button>
+                <button type="button" onClick={() => void acknowledgeWindowsGuardianAlert()}>Ya lo vi</button>
               </div>
             </motion.aside>
           )}

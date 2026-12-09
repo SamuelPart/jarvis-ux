@@ -20,6 +20,10 @@
     <!-- Local Assistant Actions (Alarms — Play Store compliant) -->
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
 
+    <!-- Floating Orb Overlay (draw over other apps) — opt-in vía ajustes de Android -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+
     <!-- Explicit Package Visibility Queries (replaces broad QUERY_ALL_PACKAGES per Play Policy) -->
     <queries>
         <intent>
@@ -101,6 +105,29 @@
             <intent-filter>
                 <action android:name="com.jarvis.assistant.GUARDIAN_ACK_ALERT" />
             </intent-filter>
+        </receiver>
+
+        <!-- Floating orb over other apps (compact JARVIS access; no screen reading) -->
+        <service
+            android:name=".platform.OrbOverlayService"
+            android:exported="false"
+            android:label="JARVIS Orbe flotante"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="orb_overlay_compact_control" />
+        </service>
+
+        <!-- Home-screen widget: JARVIS Vigía 1x1 (estado calmo/urgente/silencio, sin contenido) -->
+        <receiver
+            android:name=".platform.OrbWidgetProvider"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/orb_widget_info" />
         </receiver>
 
         <!-- Background Jarvis Microphone Service (reacts only after “Jarvis”) -->

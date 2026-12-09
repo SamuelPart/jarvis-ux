@@ -36,3 +36,9 @@ JARVIS está diseñado como un asistente público bajo una arquitectura **Zero-M
 - **Retransmisión entre dispositivos:** lo urgente puede reenviarse del teléfono al PC por el canal LAN vinculado por PIN o, si hay sesión Realtime, por Supabase con las mismas políticas RLS. El contenido retransmitido es el mismo aviso enmascarado; no se almacenan copias en Supabase más allá de la tabla `device_commands` ya existente.
 - **Alertas en memoria (Windows):** los avisos nativos viven en la memoria del sidecar (máx. 20, con caducidad) y se pierden al reiniciar; solo se persiste un interruptor booleano y las preferencias de Vigía en `.jarvis_guardian.json`.
 - **Sin contenido de llamadas:** Vigía no accede al audio ni al contenido de las llamadas; solo ve los avisos que el sistema publica (p. ej. “Llamada entrante”, “Llamada perdida”).
+
+## 6. Orbe flotante y Widget JARVIS Vigía
+- **Overlay Android opt-in (`SYSTEM_ALERT_WINDOW`):** el orbe solo se dibuja cuando el usuario lo activa en Núcleo y concede el permiso *Mostrar sobre otras apps*. No lee la pantalla, no registra contenido de otras apps y se puede apagar en cualquier momento desde el mismo chip.
+- **Widget 1×1:** solo muestra el estado (EN REPOSO / ¡URGENTE! / SILENCIO), jamás el contenido de mensajes o alertas; tocarlo abre la app.
+- **Windows (isla orbe):** misma app Tauri, ventana mínima siempre encima; Alt+Space la muestra/oculta; no añade capacidades de red nuevas; el "YA LO VI" borra los avisos en memoria del sidecar local.
+- **Contenido sensible:** ni el orbe ni el widget muestran textos de notificaciones; los consejos completos viven dentro de la app y, con Vigía con BYOK, solo salen enmascarados hacia tu proveedor si lo activaste explícitamente.

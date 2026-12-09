@@ -27,7 +27,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import java.util.Calendar
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
@@ -91,14 +90,7 @@ class JarvisNotificationGuardianService : NotificationListenerService(), TextToS
         return START_STICKY
     }
 
-    private fun isInQuietHours(): Boolean {
-        if (!vault.guardianQuietHoursEnabled) return false
-        val cal = Calendar.getInstance()
-        val nowMinutes = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
-        val start = vault.guardianQuietStartMinutes
-        val end = vault.guardianQuietEndMinutes
-        return if (start <= end) nowMinutes in start until end else (nowMinutes >= start || nowMinutes < end)
-    }
+    private fun isInQuietHours(): Boolean = OrbState.inQuietHours(vault)
 
     private fun repeatIntervalMs(): Long = vault.guardianRepeatIntervalSeconds.coerceIn(15, 300) * 1000L
 
@@ -144,12 +136,16 @@ class JarvisNotificationGuardianService : NotificationListenerService(), TextToS
             if (isInQuietHours()) {
                 // Horas de silencio: sin voz, sin vibración. Solo un aviso visual privado y silencioso.
                 showSilentGuardianNotification(source, summary, assessment.advice)
+                vault.orbAlertActive = true
+                OrbWidgetProvider.updateAll(applicationContext)
                 lastAlertSummary = summary
                 return@launch
             }
 
             if (assessment.shouldRepeatThreeTimes) {
                 showPersistentUrgentNotification(source, summary, assessment.advice)
+                vault.orbAlertActive = true
+                OrbWidgetProvider.updateAll(applicationContext)
                 speakThreeTimes(voice)
                 forwardUrgentToWindows(voice)
             } else {

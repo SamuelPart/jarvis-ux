@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Hearing
+import androidx.compose.material.icons.outlined.Circle
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material3.Text
@@ -64,6 +65,7 @@ import com.jarvis.assistant.ui.components.TAB_MEMORY
 import com.jarvis.assistant.ui.components.TAB_MOTOR
 import com.jarvis.assistant.ui.components.jarvisBackdrop
 import com.jarvis.assistant.platform.JarvisNotificationGuardianService
+import com.jarvis.assistant.platform.OrbOverlayService
 import com.jarvis.assistant.ui.screens.ByokControlScreen
 import com.jarvis.assistant.ui.screens.EcosystemScreen
 import com.jarvis.assistant.ui.theme.JarvisPalette
@@ -88,6 +90,7 @@ private fun JarvisRootApp(vm: JarvisViewModel = viewModel()) {
 
     var selectedTab by remember { mutableIntStateOf(TAB_CORE) }
     var textCommand by remember { mutableStateOf("") }
+    var showWidgetHint by remember { mutableStateOf(false) }
 
     val micPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -164,6 +167,22 @@ private fun JarvisRootApp(vm: JarvisViewModel = viewModel()) {
         } else {
             vm.setGuardianEnabled(false)
             context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        }
+    }
+
+    val orbToggleWithPermission = {
+        if (Settings.canDrawOverlays(context)) {
+            val next = !state.isOrbOverlayEnabled
+            vm.setOrbOverlayEnabled(next)
+            if (next) {
+                OrbOverlayService.start(context)
+            } else {
+                OrbOverlayService.stop(context)
+            }
+        } else {
+            context.startActivity(
+                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
+            )
         }
     }
 
@@ -294,6 +313,39 @@ private fun JarvisRootApp(vm: JarvisViewModel = viewModel()) {
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 7.dp),
+                                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                            ) {
+                                GuardianMiniChip(
+                                    icon = Icons.Outlined.Circle,
+                                    label = if (state.isOrbOverlayEnabled) "orbe flotante ON" else "orbe flotante",
+                                    active = state.isOrbOverlayEnabled,
+                                    onClick = orbToggleWithPermission,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                GuardianMiniChip(
+                                    icon = Icons.Outlined.RadioButtonUnchecked,
+                                    label = "widget launcher",
+                                    active = false,
+                                    onClick = { showWidgetHint = !showWidgetHint },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            if (showWidgetHint) {
+                                Text(
+                                    text = "Widget «JARVIS Vigía» 1×1: mantén pulsado el launcher → Widgets → JARVIS. Muestra calma / ¡urgente! / silencio, nunca el contenido.",
+                                    color = JarvisPalette.TitaniumSecondary,
+                                    fontSize = 7.5.sp,
+                                    lineHeight = 10.sp,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(bottom = 6.dp)
+                                )
                             }
 
                             QuickCommandRail(
