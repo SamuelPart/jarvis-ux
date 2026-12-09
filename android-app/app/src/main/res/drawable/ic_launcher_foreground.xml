@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer Anodized Titanium Ring -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#D8DEE9"
+        android:strokeWidth="2.2"
+        android:pathData="M54,28A26,26 0 1,1 53.99,28Z" />
+    <!-- Inner Acoustic Equator -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#8E929B"
+        android:strokeWidth="1.2"
+        android:pathData="M29,54Q54,44 79,54Q54,64 29,54Z" />
+    <!-- Controlled Polestar Amber Active Dot -->
+    <path
+        android:fillColor="#E06D3B"
+        android:pathData="M71,37A4.5,4.5 0 1,1 70.99,37Z" />
+</vector>

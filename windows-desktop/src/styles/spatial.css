@@ -1,0 +1,95 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --obsidian-base: #0b0c0e;
+  --graphite-surface: #14161a;
+  --glass-translucent: rgba(255, 255, 255, 0.04);
+  --glass-elevated: rgba(255, 255, 255, 0.065);
+  --titanium-border: rgba(255, 255, 255, 0.1);
+  --alabaster: #f5f5f7;
+  --titanium-muted: #8e929b;
+  --polestar-amber: #e06d3b;
+  --luminous-silver: #d8dee9;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  color: var(--alabaster);
+  background: radial-gradient(circle at 50% 0%, #171a20 0%, #0b0c0e 68%);
+  overflow: hidden;
+}
+
+/* Spatial Frosted Glass Material — Anodized Titanium Hairline */
+.spatial-glass {
+  background: linear-gradient(
+    165deg,
+    rgba(255, 255, 255, 0.055) 0%,
+    rgba(255, 255, 255, 0.022) 100%
+  );
+  backdrop-filter: blur(36px) saturate(135%);
+  -webkit-backdrop-filter: blur(36px) saturate(135%);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow:
+    0 26px 70px rgba(0, 0, 0, 0.62),
+    inset 0 1px 0 rgba(255, 255, 255, 0.11);
+}
+
+.spatial-card {
+  background: rgba(255, 255, 255, 0.036);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.spatial-card-hover {
+  transition: background-color 200ms ease, border-color 200ms ease, transform 200ms ease;
+}
+
+.spatial-card-hover:hover {
+  background: rgba(255, 255, 255, 0.058);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+.titanium-input {
+  background: rgba(11, 12, 14, 0.68);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #f5f5f7;
+  transition: border-color 180ms ease, background-color 180ms ease;
+}
+
+.titanium-input:focus {
+  outline: none;
+  border-color: rgba(216, 222, 233, 0.42);
+  background: rgba(20, 22, 26, 0.88);
+}
+
+/* Subtle anodized scrollbars */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.22);
+}

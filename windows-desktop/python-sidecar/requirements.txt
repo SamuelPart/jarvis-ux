@@ -1,0 +1,8 @@
+fastapi==0.115.8
+uvicorn==0.34.0
+psutil==6.1.1
+pydantic==2.10.6
+edge-tts==7.0.0
+pyautogui==0.9.54; sys_platform == 'win32'
+pystray==0.19.5; sys_platform == 'win32'
+Pillow==11.1.0; sys_platform == 'win32'

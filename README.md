@@ -1,1 +1,134 @@
-# jarvis-ux
+# JARVIS — Spatial Voice Ecosystem (Android + Windows)
+
+> **Quiet Luxury · Spatial Glass & Anodized Titanium · Zero Neon**  
+> Asistente de voz inteligente multiplataforma con motor de IA multi-proveedor **BYOK (Bring Your Own Key)** y puente de sincronización en tiempo real entre **Android (Kotlin + Jetpack Compose + AGSL Shaders)** y **Windows 11 (Tauri v2 + React + Framer Motion + Python Native Sidecar)** respaldado por **Supabase Realtime**.
+
+---
+
+## 1. Filosofía de Diseño (Spatial Glass & Anodized Titanium)
+
+JARVIS rechaza deliberadamente cualquier estética cyberpunk o colores fluorescentes. Su dirección visual y táctil se inspira en **Apple visionOS, Braun (Dieter Rams), Polestar, Teenage Engineering y *Her***:
+
+| Token | Valor | Uso |
+| :--- | :--- | :--- |
+| `obsidian.base` | `#0B0C0E` | Fondo principal carbón mate profundo |
+| `graphite.surface` | `#14161A` | Superficies elevadas de grafito anodizado |
+| `glass.translucent` | `rgba(255, 255, 255, 0.04)` | Paneles esmerilados con desenfoque espacial (`backdrop-blur`) |
+| `titanium.border` | `rgba(255, 255, 255, 0.10)` | Biselado metálico cepillado de `1px` |
+| `alabaster.primary` | `#F5F5F7` | Tipografía editorial principal (`Plus Jakarta Sans` / `Inter`) |
+| `titanium.muted` | `#8E929B` | Metadatos, etiquetas secundarias y estado inactivo |
+| `polestar.amber` | `#E06D3B` | **Único acento cálido controlado**: escucha activa, pulso de grabación y alerta táctica |
+| `luminous.silver` | `#D8DEE9` | Indicadores de sincronización, ondas acústicas y foco secundario |
+
+### Núcleo Central Vivo (Acoustic Mesh Sphere)
+En el centro de ambas aplicaciones vive una **esfera orgánica tridimensional / malla acústica** de vidrio óptico y titanio líquido que reacciona a 60–120 FPS con físicas de resorte (`spring`):
+1. **Idle (Reposo):** Flotación ingrávida con respiración armónica de baja frecuencia en plata y grafito.
+2. **Listening (Escuchando):** Deformación orgánica en tiempo real según amplitud y bandas de frecuencia vocal + punto indicador en Ámbar Polestar (`#E06D3B`).
+3. **Thinking (Procesando):** Compresión centrípeta fluida mientras la telemetría monoespaciada (`JetBrains Mono`) muestra el proveedor activo y la latencia en `ms`.
+4. **Speaking (Hablando):** Ondulación armónica concéntrica sincronizada con `TextToSpeech` (Android) o `edge-tts` (Windows).
+5. **Remote Sync (Puente Activo):** Transición espacial direccional que traza el despacho de la orden entre el móvil y la PC en tiempo real.
+
+---
+
+## 2. Arquitectura del Monorepo
+
+```text
+jarvis-ux/
+├── android-app/                  # Proyecto nativo Android Studio (Kotlin + Jetpack Compose + AGSL)
+│   ├── settings.gradle.kts
+│   ├── build.gradle.kts
+│   ├── gradle/libs.versions.toml # Version Catalog oficial listo para sincronizar en Android Studio
+│   └── app/src/main/
+│       ├── AndroidManifest.xml   # Permisos limpios compatibles con políticas de Google Play Store
+│       └── java/com/jarvis/assistant/
+│           ├── ui/theme/         # Tokens Obsidian, Titanium & Polestar Amber
+│           ├── ui/components/    # AcousticSphereCanvas + RuntimeShader AGSL + Haptics
+│           ├── ui/screens/       # Home, Control Panel BYOK, Connected Ecosystem (QR + Realtime)
+│           ├── ai/               # FreeLlmRouter (Groq, Gemini, OpenRouter, Cerebras, Mistral)
+│           ├── data/             # EncryptedSharedPreferences + Supabase Realtime WebSocket/REST
+│           └── platform/         # SpeechRecognizer con RMS en vivo, TTS ES y acciones nativas Android
+│
+├── windows-desktop/              # Isla flotante Windows 11 (Tauri v2 + React + TypeScript + Python)
+│   ├── src/                      # UI Spatial Glass, AcousticMeshSphere Canvas, Router BYOK, Telemetría
+│   ├── src-tauri/                # Ventana transparente sin bordes, Mica/Acrylic, Alt+Space, System Tray
+│   └── python-sidecar/           # Microservicio FastAPI local: edge-tts, pyautogui, psutil, control OS
+│
+├── supabase-schema/              # Infraestructura PostgreSQL + Realtime + seguridad RLS estricta
+│   ├── schema.sql                # Tablas user_devices, device_commands, pairing_sessions + políticas RLS
+│   └── seed_verification.sql     # Consultas de diagnóstico para validar Realtime y políticas
+│
+└── .github/workflows/
+    └── build-windows.yml         # Pipeline CI/CD que empaqueta Python + Tauri y publica jarvis-windows.exe
+```
+
+---
+
+## 3. Motor de IA BYOK con Rotación Automática (Cero Costo de Servidor)
+
+JARVIS está diseñado para escalar públicamente a miles de usuarios sin exponer claves privadas del desarrollador. Cada cliente incorpora **`FreeLlmRouter`**:
+
+- **Proveedores soportados con niveles gratuitos:**
+  1. **Groq** (`llama-3.3-70b-versatile` + Whisper opcional) — Ultra baja latencia.
+  2. **Google AI Studio / Gemini** (`gemini-2.5-flash`) — Ventana amplia y razonamiento multimodal.
+  3. **Cerebras** (`llama-3.3-70b`) — Inferencia instantánea de respaldo.
+  4. **OpenRouter** (`meta-llama/llama-3.3-70b-instruct:free`) — Pool de modelos gratuitos `:free`.
+  5. **Mistral** (`mistral-small-latest`) — Respaldo europeo confiable.
+- **Almacenamiento Cifrado Local:**
+  - **Android:** `EncryptedSharedPreferences` respaldado por Android Keystore (`MasterKey.KeyScheme.AES256_GCM`).
+  - **Windows:** Almacenamiento seguro local mediante `tauri-plugin-store` / cifrado AES-GCM en el llavero del usuario.
+- **Fallback Transparente:** Si el proveedor primario responde `429 Too Many Requests`, `503 Service Unavailable` o excede el timeout táctico, el router conmuta automáticamente al siguiente proveedor configurado y notifica silenciosamente en la barra de telemetría qué motor tomó el relevo y en cuántos milisegundos.
+- **Salida Estructurada (Action Routing JSON):** El sistema fuerza un contrato JSON determinista que decide si ejecutar la acción localmente (`LOCAL`) o despacharla al dispositivo par (`WINDOWS` o `ANDROID`).
+
+---
+
+## 4. Configuración Paso a Paso
+
+### Paso 1 — Configurar Supabase (Puente en Tiempo Real)
+1. Crea un proyecto gratuito en [Supabase](https://supabase.com).
+2. Abre **SQL Editor**, pega el contenido íntegro de [`supabase-schema/schema.sql`](./supabase-schema/schema.sql) y ejecútalo.
+   - Esto crea `user_devices`, `device_commands` y `device_pairing_codes`, activa **Row Level Security (RLS)** para que ningún usuario pueda leer ni inyectar comandos ajenos, y publica `device_commands` y `user_devices` en `supabase_realtime`.
+3. En **Authentication → Providers**, habilita **Email/Password** (o Magic Link).
+4. Copia tu `Project URL` y tu `anon public key` desde **Project Settings → API** e ingrésalos en el panel **Ecosystem** de ambas apps (o mediante variables `.env`).
+
+### Paso 2 — Ejecutar y Compilar en Windows (`/windows-desktop`)
+
+#### Requisitos previos en Windows 11
+- **Node.js 20+**
+- **Python 3.11+** (para el sidecar nativo con `edge-tts`, `psutil` y `pyautogui`)
+- **Rust stable** + *Microsoft C++ Build Tools* + *WebView2* (solo para compilar el `.exe` de Tauri localmente)
+
+#### Modo Desarrollo Rápido (UI + Sidecar Local)
+```bash
+# 1. Iniciar el microservicio nativo de Windows en Python (puerto local 127.0.0.1:8765)
+cd windows-desktop/python-sidecar
+python -m venv .venv
+.venv\Scripts\activate          # En Linux/macOS: source .venv/bin/activate
+pip install -r requirements.txt
+python main.py
+
+# 2. En otra terminal, iniciar la interfaz Spatial Glass
+cd windows-desktop
+npm install
+npm run dev                     # Vista previa web inmediata o `npm run tauri dev` para ventana nativa
+```
+- Presiona **`Alt + Space`** en cualquier momento para invocar u ocultar la isla flotante a 120 FPS.
+
+### Paso 3 — Abrir y Compilar en Android Studio (`/android-app`)
+1. Clona el repositorio o ejecuta `git pull`.
+2. Abre **Android Studio Ladybug (2024.2.1) o superior**.
+3. Selecciona **Open** y elige directamente la carpeta **`android-app`**.
+4. Android Studio sincronizará Gradle automáticamente usando el catálogo `gradle/libs.versions.toml` y generará el APK/AAB listo para Play Console (`Build → Generate Signed App Bundle / APK`).
+
+### Paso 4 — Publicar `jarvis-windows.exe` con GitHub Actions
+Al crear y subir un tag semántico, GitHub Actions compila el sidecar de Python con PyInstaller, construye el instalador NSIS/ejecutable de Tauri en `windows-latest` y lo adjunta automáticamente a **GitHub Releases**:
+```bash
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+---
+
+## 5. Privacidad y Seguridad
+- **Cero intermediarios de IA:** Las peticiones de voz e inferencia viajan directamente desde tu dispositivo hacia los endpoints oficiales HTTPS del proveedor que elegiste con tu propia clave (BYOK).
+- **Aislamiento RLS en Supabase:** Todas las tablas exigen `auth.uid() = user_id` en políticas `SELECT`, `INSERT`, `UPDATE` y `DELETE`.
+- **Guardarraíles de ejecución en PC:** El sidecar de Windows valida estrictamente una lista blanca de `command_type` (`OPEN_URL`, `OPEN_APP`, `TYPE_TEXT`, `MEDIA_CONTROL`, `SET_VOLUME`, `SYSTEM_POWER`, `GET_TELEMETRY`) evitando inyección arbitraria de shell.

@@ -1,0 +1,283 @@
+package com.jarvis.assistant.ui
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.jarvis.assistant.ai.FreeLlmRouter
+import com.jarvis.assistant.data.ConnectedDeviceDto
+import com.jarvis.assistant.data.JarvisCoreState
+import com.jarvis.assistant.data.LlmProviderId
+import com.jarvis.assistant.data.ProviderSlotConfig
+import com.jarvis.assistant.data.SecureKeyVault
+import com.jarvis.assistant.data.SupabaseRealtimeRepository
+import com.jarvis.assistant.platform.AndroidActionExecutor
+import com.jarvis.assistant.platform.AndroidVoiceEngine
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class JarvisUiState(
+    val coreState: JarvisCoreState = JarvisCoreState.IDLE,
+    val voiceRmsLevel: Float = 0f,
+    val userTranscript: String = "Di “Jarvis, abre YouTube en mi computadora” o toca la esfera.",
+    val assistantReply: String = "Núcleo espacial Android listo. Ecosistema BYOK activo.",
+    val activeProviderLabel: String = "Groq / Local Reflex",
+    val latencyMs: Long? = null,
+    val failoverNotice: String = "",
+    val providerSlots: List<ProviderSlotConfig> = emptyList(),
+    val supabaseUrl: String = "",
+    val supabaseAnonKey: String = "",
+    val authenticatedEmail: String = "",
+    val deviceKey: String = "",
+    val connectedDevices: List<ConnectedDeviceDto> = emptyList(),
+    val bridgeStatusMessage: String = ""
+)
+
+class JarvisViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val vault = SecureKeyVault(application)
+    private val llmRouter = FreeLlmRouter()
+    private val supabaseRepo = SupabaseRealtimeRepository(vault)
+    private val actionExecutor = AndroidActionExecutor(application)
+
+    private val _uiState = MutableStateFlow(
+        JarvisUiState(
+            providerSlots = vault.loadProviderSlots(),
+            supabaseUrl = vault.supabaseUrl,
+            supabaseAnonKey = vault.supabaseAnonKey,
+            authenticatedEmail = vault.supabaseUserEmail,
+            deviceKey = vault.deviceKey
+        )
+    )
+    val uiState: StateFlow<JarvisUiState> = _uiState.asStateFlow()
+
+    private val voiceEngine = AndroidVoiceEngine(
+        context = application,
+        onRmsLevelChanged = { rms ->
+            _uiState.update { it.copy(voiceRmsLevel = rms) }
+        },
+        onSpeechRecognized = { text ->
+            submitUtterance(text)
+        },
+        onListeningStateChanged = { listening ->
+            _uiState.update { state ->
+                if (listening) state.copy(coreState = JarvisCoreState.LISTENING)
+                else if (state.coreState == JarvisCoreState.LISTENING) state.copy(coreState = JarvisCoreState.IDLE)
+                else state
+            }
+        },
+        onSpeakingStateChanged = { speaking ->
+            _uiState.update { state ->
+                if (speaking) state.copy(coreState = JarvisCoreState.SPEAKING)
+                else state.copy(coreState = JarvisCoreState.IDLE)
+            }
+        }
+    )
+
+    init {
+        if (supabaseRepo.isAuthenticated()) {
+            connectRealtimeEcosystem()
+        }
+    }
+
+    fun toggleVoiceSphere() {
+        actionExecutor.performPrecisionHapticTick(strong = true)
+        if (_uiState.value.coreState == JarvisCoreState.LISTENING) {
+            voiceEngine.stopListening()
+        } else {
+            voiceEngine.startListening()
+        }
+    }
+
+    fun submitUtterance(rawText: String) {
+        val text = rawText.trim()
+        if (text.isEmpty()) return
+
+        actionExecutor.performPrecisionHapticTick()
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    userTranscript = text,
+                    coreState = JarvisCoreState.THINKING
+                )
+            }
+
+            val decision = llmRouter.routePrompt(text, _uiState.value.providerSlots)
+            val intent = decision.intent
+
+            _uiState.update {
+                it.copy(
+                    activeProviderLabel = decision.providerName,
+                    latencyMs = decision.latencyMs,
+                    failoverNotice = if (decision.failoverNotes.isNotEmpty()) {
+                        "Relevo automático → ${decision.providerName}"
+                    } else ""
+                )
+            }
+
+            if (intent.executionScope == "REMOTE" && intent.targetDevice == "WINDOWS") {
+                _uiState.update { it.copy(coreState = JarvisCoreState.REMOTE_SYNC) }
+                val remoteRes = supabaseRepo.dispatchCommandToWindows(
+                    commandType = intent.commandType,
+                    payload = intent.payload,
+                    providerName = decision.providerName,
+                    latencyMs = decision.latencyMs
+                )
+
+                val reply = remoteRes.fold(
+                    onSuccess = { intent.spokenReply },
+                    onFailure = { err -> "${intent.spokenReply} (${err.message})" }
+                )
+
+                _uiState.update { it.copy(assistantReply = reply) }
+                delay(550)
+                voiceEngine.speak(reply)
+            } else if (intent.executionScope == "LOCAL") {
+                val localStatus = actionExecutor.executeLocalAction(intent.commandType, intent.payload)
+                val spoken = intent.spokenReply.ifBlank { localStatus }
+                _uiState.update { it.copy(assistantReply = spoken) }
+                voiceEngine.speak(spoken)
+            } else {
+                _uiState.update { it.copy(assistantReply = intent.spokenReply) }
+                voiceEngine.speak(intent.spokenReply)
+            }
+        }
+    }
+
+    fun updateProviderSlot(id: LlmProviderId, apiKey: String, enabled: Boolean) {
+        actionExecutor.performPrecisionHapticTick()
+        vault.saveProviderSlot(id, apiKey, enabled)
+        _uiState.update { state ->
+            state.copy(
+                providerSlots = state.providerSlots.map { slot ->
+                    if (slot.provider == id) slot.copy(apiKey = apiKey, enabled = enabled)
+                    else slot
+                }
+            )
+        }
+    }
+
+    fun pingProviderSlot(slot: ProviderSlotConfig) {
+        actionExecutor.performPrecisionHapticTick()
+        viewModelScope.launch {
+            _uiState.update { state ->
+                state.copy(
+                    providerSlots = state.providerSlots.map {
+                        if (it.provider == slot.provider) it.copy(statusLabel = "TESTING...")
+                        else it
+                    }
+                )
+            }
+
+            val (ok, ms) = llmRouter.pingProvider(slot)
+            _uiState.update { state ->
+                state.copy(
+                    providerSlots = state.providerSlots.map {
+                        if (it.provider == slot.provider) {
+                            it.copy(
+                                lastPingMs = if (ok) ms else null,
+                                statusLabel = if (ok) "ONLINE" else "ERROR / 429"
+                            )
+                        } else it
+                    }
+                )
+            }
+        }
+    }
+
+    fun connectSupabaseBridge(url: String, anonKey: String, email: String, password: String) {
+        actionExecutor.performPrecisionHapticTick(strong = true)
+        vault.supabaseUrl = url
+        vault.supabaseAnonKey = anonKey
+        _uiState.update {
+            it.copy(
+                supabaseUrl = url.trim(),
+                supabaseAnonKey = anonKey.trim(),
+                bridgeStatusMessage = "Autenticando puente Realtime..."
+            )
+        }
+
+        viewModelScope.launch {
+            val result = supabaseRepo.signInWithEmail(email, password)
+            result.fold(
+                onSuccess = { signedEmail ->
+                    _uiState.update {
+                        it.copy(
+                            authenticatedEmail = signedEmail,
+                            bridgeStatusMessage = "Puente Realtime sincronizado con RLS activo."
+                        )
+                    }
+                    connectRealtimeEcosystem()
+                },
+                onFailure = { err ->
+                    _uiState.update {
+                        it.copy(bridgeStatusMessage = "Error: ${err.message}")
+                    }
+                }
+            )
+        }
+    }
+
+    fun applyScannedQrPayload(rawQr: String) {
+        val parsed = com.jarvis.assistant.data.PairingQrParser.parsePayload(rawQr) ?: return
+        if (parsed.supabaseUrl.startsWith("https://")) {
+            vault.supabaseUrl = parsed.supabaseUrl
+            _uiState.update {
+                it.copy(
+                    supabaseUrl = parsed.supabaseUrl,
+                    bridgeStatusMessage = "QR vinculado con ${parsed.hostDevice}. Ingresa tu cuenta para activar Realtime."
+                )
+            }
+        }
+    }
+
+    fun signOutBridge() {
+        supabaseRepo.signOut()
+        _uiState.update {
+            it.copy(
+                authenticatedEmail = "",
+                connectedDevices = emptyList(),
+                bridgeStatusMessage = "Sesión cerrada."
+            )
+        }
+    }
+
+    private fun connectRealtimeEcosystem() {
+        viewModelScope.launch {
+            supabaseRepo.registerAndroidPresence()
+            val devices = supabaseRepo.fetchEcosystemDevices()
+            _uiState.update { it.copy(connectedDevices = devices) }
+        }
+
+        supabaseRepo.connectRealtimeStream(
+            onWindowsConfirmation = { confirmationText ->
+                viewModelScope.launch {
+                    _uiState.update {
+                        it.copy(
+                            assistantReply = "Confirmación PC: $confirmationText",
+                            coreState = JarvisCoreState.SPEAKING
+                        )
+                    }
+                    voiceEngine.speak(confirmationText)
+                }
+            },
+            onIncomingAndroidCommand = { cmd ->
+                viewModelScope.launch {
+                    val outcome = actionExecutor.executeLocalAction(cmd.commandType, cmd.payloadJson)
+                    cmd.id?.let { supabaseRepo.markCommandCompleted(it, outcome) }
+                    _uiState.update { it.copy(assistantReply = outcome) }
+                    voiceEngine.speak(outcome)
+                }
+            }
+        )
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        supabaseRepo.disconnectRealtime()
+        voiceEngine.shutdown()
+    }
+}

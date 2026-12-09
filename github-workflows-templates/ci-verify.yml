@@ -1,0 +1,46 @@
+name: Verify Monorepo Integrity (Windows Web + Python Sidecar + SQL)
+
+on:
+  push:
+    branches:
+      - '**'
+  pull_request:
+
+jobs:
+  verify-stack:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: windows-desktop/package-lock.json
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Typecheck & Build Spatial Glass Frontend
+        working-directory: windows-desktop
+        run: |
+          npm ci
+          npm run build
+
+      - name: Validate Python OS Sidecar Syntax & Endpoints
+        working-directory: windows-desktop/python-sidecar
+        run: |
+          pip install -r requirements.txt
+          python -m py_compile main.py
+          python -c "import main; snap = main.collect_system_telemetry(); assert 'cpu_percent' in snap"
+
+      - name: Verify Android Studio Gradle Project Structure
+        run: |
+          test -f android-app/settings.gradle.kts
+          test -f android-app/app/build.gradle.kts
+          test -f android-app/app/src/main/AndroidManifest.xml
+          test -f supabase-schema/schema.sql

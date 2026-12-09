@@ -1,0 +1,49 @@
+# Node & Frontend
+node_modules/
+dist/
+dist-ssr/
+.vite/
+*.local
+
+# Rust / Tauri
+windows-desktop/src-tauri/target/
+windows-desktop/src-tauri/gen/
+
+# Python Sidecar
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+windows-desktop/python-sidecar/build/
+windows-desktop/python-sidecar/dist/
+windows-desktop/src-tauri/binaries/
+*.spec
+
+# Android / Gradle
+android-app/.gradle/
+android-app/build/
+android-app/app/build/
+android-app/local.properties
+android-app/.idea/
+android-app/*.iml
+android-app/captures/
+android-app/.externalNativeBuild/
+android-app/.cxx/
+*.apk
+*.aab
+*.ap_
+*.dex
+keystore.properties
+*.jks
+*.keystore
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+
+# OS
+.DS_Store
+Thumbs.db

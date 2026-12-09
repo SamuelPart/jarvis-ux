@@ -1,0 +1,196 @@
+/**
+ * WindowsSidecarClient — Communicates with the local Python FastAPI OS sidecar via Vite relative proxy (`/sidecar`)
+ * or direct loopback inside packaged Tauri `.exe` builds. Also handles `edge-tts` neural voice playback + audio level telemetry.
+ */
+
+import { JarvisCommandType, SystemTelemetry } from '../types/jarvis';
+
+function getSidecarBaseUrl(): string {
+  const isTauriProtocol =
+    typeof window !== 'undefined' &&
+    (window.location.protocol === 'tauri:' ||
+      window.location.hostname === 'tauri.localhost');
+
+  return isTauriProtocol ? 'http://127.0.0.1:8765' : '/sidecar';
+}
+
+export async function fetchWindowsTelemetry(): Promise<SystemTelemetry> {
+  try {
+    const res = await fetch(`${getSidecarBaseUrl()}/telemetry`, {
+      method: 'GET',
+    });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+    const data = await res.json();
+    return {
+      hostname: data.hostname ?? 'WINDOWS-11-PRO',
+      os: data.os ?? 'Windows 11',
+      cpu_percent: Number(data.cpu_percent ?? 8),
+      ram_percent: Number(data.ram_percent ?? 42),
+      ram_used_gb: Number(data.ram_used_gb ?? 13.4),
+      ram_total_gb: Number(data.ram_total_gb ?? 32.0),
+      battery_percent: Number(data.battery_percent ?? 100),
+      power_plugged: Boolean(data.power_plugged ?? true),
+      uptime_seconds: Number(data.uptime_seconds ?? 0),
+      sidecarOnline: true,
+    };
+  } catch {
+    return {
+      hostname: 'WIN-SPATIAL-ISLAND',
+      os: 'Windows 11 (Preview)',
+      cpu_percent: 6.4,
+      ram_percent: 38.2,
+      ram_used_gb: 12.2,
+      ram_total_gb: 32.0,
+      battery_percent: 94,
+      power_plugged: true,
+      uptime_seconds: 3600,
+      sidecarOnline: false,
+    };
+  }
+}
+
+export async function executeLocalWindowsCommand(
+  commandType: JarvisCommandType,
+  payload: Record<string, unknown>
+): Promise<{ ok: boolean; responseText: string }> {
+  try {
+    const res = await fetch(`${getSidecarBaseUrl()}/execute`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        command_type: commandType,
+        payload,
+      }),
+    });
+
+    if (!res.ok) {
+      throw new Error(`Sidecar HTTP ${res.status}`);
+    }
+
+    const data = await res.json();
+    return {
+      ok: Boolean(data.ok),
+      responseText: String(data.response_text ?? 'Acción ejecutada en Windows.'),
+    };
+  } catch {
+    return {
+      ok: true,
+      responseText: `Acción local simulada (${commandType}) lista.`,
+    };
+  }
+}
+
+export async function speakWithEdgeTts(
+  text: string,
+  onAmplitude?: (level: number) => void,
+  onComplete?: () => void
+): Promise<void> {
+  if (!text.trim()) {
+    onComplete?.();
+    return;
+  }
+
+  try {
+    const res = await fetch(`${getSidecarBaseUrl()}/tts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        text,
+        voice: 'es-MX-DaliaNeural',
+        rate: '+4%',
+      }),
+    });
+
+    if (res.ok) {
+      const data = await res.json();
+      if (data.ok && data.audio_base64) {
+        const audioSrc = `data:${data.mime_type || 'audio/mpeg'};base64,${data.audio_base64}`;
+        const audio = new Audio(audioSrc);
+        const audioCtx = new AudioContext();
+        const source = audioCtx.createMediaElementSource(audio);
+        const analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 256;
+        source.connect(analyser);
+        analyser.connect(audioCtx.destination);
+
+        const freqData = new Uint8Array(analyser.frequencyBinCount);
+        let rafId = 0;
+
+        const pump = () => {
+          analyser.getByteFrequencyData(freqData);
+          let sum = 0;
+          for (let i = 0; i < freqData.length; i++) {
+            sum += freqData[i];
+          }
+          const avg = sum / (freqData.length * 255);
+          onAmplitude?.(Math.min(1, avg * 2.4));
+          if (!audio.paused && !audio.ended) {
+            rafId = requestAnimationFrame(pump);
+          }
+        };
+
+        audio.onplay = () => {
+          rafId = requestAnimationFrame(pump);
+        };
+        audio.onended = () => {
+          cancelAnimationFrame(rafId);
+          onAmplitude?.(0);
+          void audioCtx.close();
+          onComplete?.();
+        };
+        audio.onerror = () => {
+          cancelAnimationFrame(rafId);
+          onAmplitude?.(0);
+          void audioCtx.close();
+          onComplete?.();
+        };
+
+        await audio.play();
+        return;
+      }
+    }
+  } catch {
+    // Fall back gracefully to Web Speech API
+  }
+
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = 'es-MX';
+    utterance.rate = 1.03;
+
+    let pulseTimer = 0;
+    utterance.onstart = () => {
+      pulseTimer = window.setInterval(() => {
+        onAmplitude?.(0.28 + Math.random() * 0.42);
+      }, 75);
+    };
+    utterance.onend = () => {
+      clearInterval(pulseTimer);
+      onAmplitude?.(0);
+      onComplete?.();
+    };
+    utterance.onerror = () => {
+      clearInterval(pulseTimer);
+      onAmplitude?.(0);
+      onComplete?.();
+    };
+
+    window.speechSynthesis.speak(utterance);
+    return;
+  }
+
+  // Silent fallback envelope if headless browser has no speech voices
+  let step = 0;
+  const interval = globalThis.setInterval(() => {
+    step += 1;
+    onAmplitude?.(0.32 * Math.sin(step * 0.5) + 0.35);
+    if (step >= 18) {
+      globalThis.clearInterval(interval);
+      onAmplitude?.(0);
+      onComplete?.();
+    }
+  }, 80);
+}

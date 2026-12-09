@@ -1,0 +1,326 @@
+package com.jarvis.assistant.ai
+
+import com.jarvis.assistant.data.JarvisStructuredIntent
+import com.jarvis.assistant.data.LlmProviderId
+import com.jarvis.assistant.data.ProviderSlotConfig
+import com.jarvis.assistant.data.RouterDecision
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import kotlin.system.measureTimeMillis
+
+/**
+ * FreeLlmRouter — Multi-provider BYOK Router for Android.
+ * Rotates automatically across Groq, Gemini, Cerebras, OpenRouter (:free), and Mistral
+ * on HTTP 429 (Rate Limit), HTTP 503, or network timeouts without interrupting the user.
+ */
+class FreeLlmRouter {
+
+    private val json = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+        coerceInputValues = true
+    }
+
+    private val httpClient = OkHttpClient.Builder()
+        .connectTimeout(9, TimeUnit.SECONDS)
+        .readTimeout(11, TimeUnit.SECONDS)
+        .writeTimeout(9, TimeUnit.SECONDS)
+        .build()
+
+    private val systemPrompt = """
+        Eres JARVIS, un asistente ejecutivo de precisión conectado simultáneamente a este teléfono ANDROID y a la computadora WINDOWS 11 del usuario.
+        Dispositivo actual: ANDROID.
+        Responde SIEMPRE únicamente con un objeto JSON válido siguiendo este contrato exacto:
+        {
+          "spoken_reply": "Respuesta breve, elegante y natural en español (máx 22 palabras).",
+          "execution_scope": "LOCAL" | "REMOTE" | "NONE",
+          "target_device": "ANDROID" | "WINDOWS",
+          "command_type": "OPEN_URL" | "OPEN_APP" | "TYPE_TEXT" | "MEDIA_CONTROL" | "SET_VOLUME" | "SYSTEM_POWER" | "GET_TELEMETRY" | "SET_ALARM" | "MAKE_CALL" | "OPEN_MAPS" | "SEND_MESSAGE" | "SPEAK_TEXT",
+          "payload": {}
+        }
+        Reglas:
+        1. Si el usuario pide algo "en mi PC", "en mi computadora", "en Windows" (ej. "abre YouTube en mi computadora", "apaga mi PC", "escribe esto en mi PC"):
+           execution_scope = "REMOTE", target_device = "WINDOWS".
+        2. Si es una acción en el propio móvil (ej. "pon alarma a las 7:30", "abre Spotify", "busca cafeterías en mapas", "llama a mamá"):
+           execution_scope = "LOCAL", target_device = "ANDROID".
+    """.trimIndent()
+
+    suspend fun routePrompt(
+        userUtterance: String,
+        slots: List<ProviderSlotConfig>
+    ): RouterDecision = withContext(Dispatchers.IO) {
+        val activeSlots = slots.filter { it.enabled && it.apiKey.trim().length > 8 }
+        val failoverNotes = mutableListOf<String>()
+
+        for (slot in activeSlots) {
+            try {
+                var parsedIntent: JarvisStructuredIntent? = null
+                val elapsed = measureTimeMillis {
+                    parsedIntent = callProvider(slot, userUtterance)
+                }
+                val resolved = parsedIntent
+                if (resolved != null) {
+                    return@withContext RouterDecision(
+                        intent = resolved,
+                        providerName = slot.provider.displayName,
+                        latencyMs = elapsed,
+                        failoverNotes = failoverNotes
+                    )
+                }
+            } catch (e: Exception) {
+                failoverNotes.add("${slot.provider.name}: ${e.message ?: "Timeout"}")
+                // Automatic rotation jumps cleanly to the next configured free provider
+            }
+        }
+
+        // Instant deterministic reflex fallback when offline or before user enters BYOK keys
+        var localIntent: JarvisStructuredIntent
+        val localElapsed = measureTimeMillis {
+            localIntent = deterministicFallback(userUtterance)
+        }
+
+        RouterDecision(
+            intent = localIntent,
+            providerName = if (activeSlots.isEmpty()) "Local Reflex Engine" else "Local Failover",
+            latencyMs = localElapsed.coerceAtLeast(4L),
+            failoverNotes = failoverNotes
+        )
+    }
+
+    suspend fun pingProvider(slot: ProviderSlotConfig): Pair<Boolean, Long> =
+        withContext(Dispatchers.IO) {
+            if (slot.apiKey.isBlank()) return@withContext (false to 0L)
+            return@withContext try {
+                val elapsed = measureTimeMillis {
+                    callProvider(slot, "Responde solo listo.")
+                }
+                true to elapsed
+            } catch (_: Exception) {
+                false to 0L
+            }
+        }
+
+    private fun callProvider(
+        slot: ProviderSlotConfig,
+        userPrompt: String
+    ): JarvisStructuredIntent {
+        val mediaType = "application/json; charset=utf-8".toMediaType()
+
+        if (slot.provider == LlmProviderId.GEMINI) {
+            val url =
+                "${slot.provider.endpoint}/${slot.provider.defaultModel}:generateContent?key=${slot.apiKey.trim()}"
+            val payload = buildJsonObject {
+                putJsonObject("systemInstruction") {
+                    put("parts", buildJsonArray {
+                        addJsonObject { put("text", systemPrompt) }
+                    })
+                }
+                put("contents", buildJsonArray {
+                    addJsonObject {
+                        put("role", "user")
+                        put("parts", buildJsonArray {
+                            addJsonObject { put("text", userPrompt) }
+                        })
+                    }
+                })
+                putJsonObject("generationConfig") {
+                    put("temperature", 0.15)
+                    put("responseMimeType", "application/json")
+                }
+            }
+
+            val req = Request.Builder()
+                .url(url)
+                .post(payload.toString().toRequestBody(mediaType))
+                .build()
+
+            httpClient.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) throw IOException("HTTP ${res.code}")
+                val rawBody = res.body?.string().orEmpty()
+                val root = json.parseToJsonElement(rawBody).jsonObject
+                val text = root["candidates"]
+                    ?.jsonArray?.firstOrNull()
+                    ?.jsonObject?.get("content")
+                    ?.jsonObject?.get("parts")
+                    ?.jsonArray?.firstOrNull()
+                    ?.jsonObject?.get("text")
+                    ?.jsonPrimitive?.contentOrNull
+                    ?: throw IOException("Gemini empty response")
+
+                return extractStructuredJson(text)
+            }
+        }
+
+        // OpenAI-compatible providers (Groq, Cerebras, OpenRouter, Mistral)
+        val bodyObj = buildJsonObject {
+            put("model", slot.provider.defaultModel)
+            put("temperature", 0.15)
+            put("messages", buildJsonArray {
+                addJsonObject {
+                    put("role", "system")
+                    put("content", systemPrompt)
+                }
+                addJsonObject {
+                    put("role", "user")
+                    put("content", userPrompt)
+                }
+            })
+            if (slot.provider == LlmProviderId.GROQ || slot.provider == LlmProviderId.MISTRAL) {
+                putJsonObject("response_format") {
+                    put("type", "json_object")
+                }
+            }
+        }
+
+        val reqBuilder = Request.Builder()
+            .url(slot.provider.endpoint)
+            .addHeader("Authorization", "Bearer ${slot.apiKey.trim()}")
+            .addHeader("Content-Type", "application/json")
+            .post(bodyObj.toString().toRequestBody(mediaType))
+
+        if (slot.provider == LlmProviderId.OPENROUTER) {
+            reqBuilder.addHeader("HTTP-Referer", "https://github.com/SamuelPart/jarvis-ux")
+            reqBuilder.addHeader("X-Title", "JARVIS Spatial Android")
+        }
+
+        httpClient.newCall(reqBuilder.build()).execute().use { res ->
+            if (!res.isSuccessful) throw IOException("HTTP ${res.code}")
+            val rawBody = res.body?.string().orEmpty()
+            val root = json.parseToJsonElement(rawBody).jsonObject
+            val content = root["choices"]
+                ?.jsonArray?.firstOrNull()
+                ?.jsonObject?.get("message")
+                ?.jsonObject?.get("content")
+                ?.jsonPrimitive?.contentOrNull
+                ?: throw IOException("Empty completion")
+
+            return extractStructuredJson(content)
+        }
+    }
+
+    private fun extractStructuredJson(raw: String): JarvisStructuredIntent {
+        val start = raw.indexOf('{')
+        val end = raw.lastIndexOf('}')
+        if (start == -1 || end <= start) {
+            throw IOException("Malformed JSON payload")
+        }
+        return json.decodeFromString(
+            JarvisStructuredIntent.serializer(),
+            raw.substring(start, end + 1)
+        )
+    }
+
+    private fun deterministicFallback(prompt: String): JarvisStructuredIntent {
+        val lower = prompt.lowercase().trim()
+        val targetsPc = lower.contains("pc") ||
+            lower.contains("computadora") ||
+            lower.contains("ordenador") ||
+            lower.contains("windows") ||
+            lower.contains("escritorio")
+
+        val targetDevice = if (targetsPc) "WINDOWS" else "ANDROID"
+        val scope = if (targetsPc) "REMOTE" else "LOCAL"
+
+        if (lower.contains("youtube")) {
+            return JarvisStructuredIntent(
+                spokenReply = if (targetsPc) {
+                    "Enviando orden a tu computadora para abrir YouTube."
+                } else {
+                    "Abriendo YouTube en tu teléfono."
+                },
+                executionScope = scope,
+                targetDevice = targetDevice,
+                commandType = "OPEN_URL",
+                payload = JsonObject(mapOf("url" to JsonPrimitive("https://www.youtube.com")))
+            )
+        }
+
+        if (lower.contains("chrome") && targetsPc) {
+            return JarvisStructuredIntent(
+                spokenReply = "Iniciando Google Chrome en tu computadora.",
+                executionScope = "REMOTE",
+                targetDevice = "WINDOWS",
+                commandType = "OPEN_APP",
+                payload = JsonObject(mapOf("app_name" to JsonPrimitive("chrome")))
+            )
+        }
+
+        if (lower.contains("apaga") && targetsPc) {
+            return JarvisStructuredIntent(
+                spokenReply = "Enviando secuencia de apagado seguro a tu computadora.",
+                executionScope = "REMOTE",
+                targetDevice = "WINDOWS",
+                commandType = "SYSTEM_POWER",
+                payload = JsonObject(
+                    mapOf(
+                        "action" to JsonPrimitive("shutdown"),
+                        "confirmed" to JsonPrimitive(true)
+                    )
+                )
+            )
+        }
+
+        if (lower.contains("escribe") && targetsPc) {
+            val cleaned = prompt.replace(Regex("(?i)^(jarvis[, ]*)?escribe( esto)?( en mi pc)?[: ]*"), "")
+            return JarvisStructuredIntent(
+                spokenReply = "Transcribiendo texto en tiempo real en tu PC.",
+                executionScope = "REMOTE",
+                targetDevice = "WINDOWS",
+                commandType = "TYPE_TEXT",
+                payload = JsonObject(mapOf("text" to JsonPrimitive(cleaned.ifBlank { prompt })))
+            )
+        }
+
+        if (lower.contains("alarma")) {
+            return JarvisStructuredIntent(
+                spokenReply = "Configurando alarma en tu Android.",
+                executionScope = "LOCAL",
+                targetDevice = "ANDROID",
+                commandType = "SET_ALARM",
+                payload = JsonObject(
+                    mapOf(
+                        "hour" to JsonPrimitive(7),
+                        "minute" to JsonPrimitive(30),
+                        "label" to JsonPrimitive("JARVIS")
+                    )
+                )
+            )
+        }
+
+        if (lower.contains("mapa") || lower.contains("dirección") || lower.contains("cerca")) {
+            return JarvisStructuredIntent(
+                spokenReply = "Abriendo navegación en Google Maps.",
+                executionScope = "LOCAL",
+                targetDevice = "ANDROID",
+                commandType = "OPEN_MAPS",
+                payload = JsonObject(mapOf("query" to JsonPrimitive(prompt)))
+            )
+        }
+
+        return JarvisStructuredIntent(
+            spokenReply = "Sistema listo. Configura tus claves gratuitas en el panel Motor IA o pide una acción en tu PC o Android.",
+            executionScope = "NONE",
+            targetDevice = "ANDROID",
+            commandType = "SPEAK_TEXT",
+            payload = JsonObject(mapOf("text" to JsonPrimitive(prompt)))
+        )
+    }
+}
