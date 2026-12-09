@@ -81,6 +81,10 @@ class SecureKeyVault(context: Context) {
         get() = prefs.getString("jarvis_lan_pc_name", "") ?: ""
         set(value) = prefs.edit().putString("jarvis_lan_pc_name", value.trim()).apply()
 
+    var alwaysListeningWakeWord: Boolean
+        get() = prefs.getBoolean("jarvis_always_wake_word", false)
+        set(value) = prefs.edit().putBoolean("jarvis_always_wake_word", value).apply()
+
     val deviceKey: String
         get() {
             val existing = prefs.getString("jarvis_android_device_key", null)

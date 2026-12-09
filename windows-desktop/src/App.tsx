@@ -3,7 +3,6 @@ import { AnimatePresence, motion } from 'framer-motion';
 import {
   BatteryCharging,
   Brain,
-  Command,
   Cpu,
   HardDrive,
   Layers,
@@ -115,6 +114,15 @@ export const App: React.FC = () => {
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
   const micStreamRef = useRef<MediaStream | null>(null);
   const micRafRef = useRef<number>(0);
+  const [alwaysWakePc, setAlwaysWakePc] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('jarvis.always_wake_pc') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const wakeRecRef = useRef<SpeechRecognitionInstance | null>(null);
+  const awaitingWakeFollowupRef = useRef<boolean>(false);
 
   // 1. Load encrypted BYOK API keys on mount
   useEffect(() => {
@@ -390,6 +398,94 @@ export const App: React.FC = () => {
     [providers, userId, conversationHistory, userFacts]
   );
 
+  // Continuous "Jarvis" Wake-Word Sentinel on Windows Desktop (works while gaming/working in other apps)
+  useEffect(() => {
+    try {
+      localStorage.setItem('jarvis.always_wake_pc', alwaysWakePc ? 'true' : 'false');
+    } catch {
+      // ignore
+    }
+    if (!alwaysWakePc) {
+      wakeRecRef.current?.stop();
+      wakeRecRef.current = null;
+      return;
+    }
+    if (coreState !== 'idle') {
+      wakeRecRef.current?.stop();
+      return;
+    }
+
+    const SpeechRecognitionCtor =
+      (window as unknown as Record<string, unknown>).SpeechRecognition ||
+      (window as unknown as Record<string, unknown>).webkitSpeechRecognition;
+    if (typeof SpeechRecognitionCtor !== 'function') return;
+
+    let cancelled = false;
+    const startLoop = () => {
+      if (cancelled || !alwaysWakePc) return;
+      try {
+        const rec = new (SpeechRecognitionCtor as new () => SpeechRecognitionInstance)();
+        rec.lang = 'es-MX';
+        rec.interimResults = false;
+        rec.continuous = false;
+
+        rec.onresult = (ev) => {
+          const raw = (ev.results?.[0]?.[0]?.transcript ?? '').trim();
+          const lower = raw.toLowerCase();
+          if (!raw) return;
+
+          if (awaitingWakeFollowupRef.current) {
+            awaitingWakeFollowupRef.current = false;
+            void processUserUtterance(raw);
+            return;
+          }
+
+          const aliases = ['jarvis', 'yarvis', 'harvis', 'llarvis'];
+          const hit = aliases.find((a) => lower.includes(a));
+          if (!hit) return;
+
+          const idx = lower.indexOf(hit);
+          const after = raw
+            .slice(idx + hit.length)
+            .replace(/^[,.:¿¡\s]+/, '')
+            .trim();
+
+          if (after.length < 2) {
+            awaitingWakeFollowupRef.current = true;
+            setTranscript('Te escucho... di tu orden');
+            void speakWithEdgeTts('Sí, dime.', () => {}, () => {});
+          } else {
+            void processUserUtterance(after);
+          }
+        };
+
+        rec.onend = () => {
+          if (!cancelled && alwaysWakePc) {
+            window.setTimeout(startLoop, 350);
+          }
+        };
+
+        rec.onerror = () => {
+          if (!cancelled && alwaysWakePc) {
+            window.setTimeout(startLoop, 900);
+          }
+        };
+
+        wakeRecRef.current = rec;
+        rec.start();
+      } catch {
+        // retry gently
+      }
+    };
+
+    const t = window.setTimeout(startLoop, 400);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(t);
+      wakeRecRef.current?.stop();
+    };
+  }, [alwaysWakePc, coreState, processUserUtterance]);
+
   const toggleVoiceCapture = async () => {
     if (coreState === 'listening') {
       recognitionRef.current?.stop();
@@ -530,10 +626,23 @@ export const App: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2">
-            <span className="hidden sm:inline-flex items-center gap-1 font-mono text-[10px] text-titanium px-2 py-0.5 rounded-md bg-white/[0.03] border border-white/[0.07]">
-              <Command className="w-2.5 h-2.5" />
-              ALT+SPACE
-            </span>
+            <button
+              type="button"
+              onClick={() => setAlwaysWakePc((v) => !v)}
+              title="Activar escucha continua diciendo 'Jarvis' aunque estés en otra ventana"
+              className={`inline-flex items-center gap-1.5 font-mono text-[10px] px-2.5 py-1 rounded-full border transition-colors ${
+                alwaysWakePc
+                  ? 'bg-polestar-amber/15 border-polestar-amber/50 text-alabaster'
+                  : 'bg-white/[0.03] border-white/10 text-titanium hover:text-alabaster'
+              }`}
+            >
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  alwaysWakePc ? 'bg-polestar-amber animate-pulse' : 'bg-titanium'
+                }`}
+              />
+              {alwaysWakePc ? 'VOZ “JARVIS” ON' : 'VOZ “JARVIS” OFF'}
+            </button>
             <button
               type="button"
               onClick={() => void handleMinimizeWindow()}
